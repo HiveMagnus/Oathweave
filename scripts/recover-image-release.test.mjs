@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { verifyRecovery } from './recover-image-release.mjs';
 const fixture = () => {
-  const commit = 'a'.repeat(40), digest = `sha256:${'b'.repeat(64)}`, tag = 'v2.0.4', repository = 'ChefTaco/Oathweave';
+  const commit = 'a'.repeat(40), digest = `sha256:${'b'.repeat(64)}`, tag = 'v2.0.4', repository = 'HiveMagnus/Oathweave';
   const manifests = ['amd64', 'arm64'].map((architecture, i) => ({ digest: `sha256:${String(i).repeat(64)}`, platform: { os: 'linux', architecture } }));
   return { commit, digest, tag, repository,
     run: { repository: { full_name: repository }, path: '.github/workflows/release-image.yml', event: 'push', head_branch: tag, head_sha: commit, status: 'completed' },

@@ -9,7 +9,7 @@ Security fixes are released for the latest `2.x` version.
 Please **do not** report security vulnerabilities through public GitHub issues.
 
 Report them privately through
-[GitHub private vulnerability reporting](https://github.com/ChefTaco/Oathweave/security/advisories/new).
+[GitHub private vulnerability reporting](https://github.com/HiveMagnus/Oathweave/security/advisories/new).
 Please include:
 
 - the affected component (Oathweave server or SDK) and version or commit

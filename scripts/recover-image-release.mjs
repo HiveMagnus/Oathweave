@@ -31,7 +31,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   assert.match(tag ?? '', /^v\d+\.\d+\.\d+$/);
   assert.match(digest ?? '', /^sha256:[a-f0-9]{64}$/);
   assert.match(buildRun ?? '', /^[1-9]\d*$/);
-  assert.equal(repository, 'ChefTaco/Oathweave');
+  assert.equal(repository, 'HiveMagnus/Oathweave');
   const gh = path => JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8' }));
   const inspect = (reference, field) => JSON.parse(execFileSync('docker', ['buildx', 'imagetools', 'inspect', reference, '--format', `{{json .${field}}}`], { encoding: 'utf8' }));
   const commit = execFileSync('git', ['rev-parse', `${tag}^{commit}`], { encoding: 'utf8' }).trim();
