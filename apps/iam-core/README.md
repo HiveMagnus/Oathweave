@@ -4,12 +4,12 @@ Oathweave is a self-hosted identity and access management server: OAuth 2.0 and
 OpenID Connect, RS256-signed JWTs with a JWKS endpoint, role-based access
 control, MFA (TOTP and WebAuthn/FIDO2), service accounts, sessions, and an
 append-only audit trail. It is the identity service of the
-[Hive](https://github.com/ChefTaco/hive) suite, and it also runs on its own.
+[Hive](https://github.com/HiveMagnus/Hive) suite, and it also runs on its own.
 
 > **How it is released.** Oathweave 2.x ships only as the container image
 > `ghcr.io/cheftaco/oathweave`, tagged with its exact version. It is normally
 > installed with the rest of the suite by `hive.sh`, the
-> [Hive suite controller](https://github.com/ChefTaco/hive#install-the-suite),
+> [Hive suite controller](https://github.com/HiveMagnus/Hive#install-the-suite),
 > which writes its configuration and secrets and runs its Redis. The npm package
 > `@hivemagnus/hive-iam-server` is the legacy Hive IAM 1.x line: `npm install` and
 > `npx` resolve it to 1.2.2, not to this release. This workspace's package,
@@ -375,7 +375,7 @@ every permission the policy lists. The gateway's own client token never acts for
 [Router Integration](../../docs/APP_ARCHITECTURE_IAM.md#router-integration).
 
 Services that trust Oathweave tokens verify them locally with the Oathweave verifier in
-[`@hivemagnus/hive-common`](https://github.com/ChefTaco/HiveCommon).
+[`@hivemagnus/hive-common`](https://github.com/HiveMagnus/HiveCommon).
 
 ### Re-authentication: `prompt`, `max_age` and `auth_time`
 
@@ -505,14 +505,14 @@ least 32 characters.
 ## Managed upgrades
 
 A Hive suite installation upgrades Oathweave with the suite controller (`./hive.sh upgrade`; see
-the [Hive README](https://github.com/ChefTaco/hive#upgrading)). The rest of this section is for
+the [Hive README](https://github.com/HiveMagnus/Hive#upgrading)). The rest of this section is for
 installations enrolled with the retired npm `hive` launcher: use `hive upgrade --dry-run`, then
 `hive upgrade` for the enrolled release bundle. This server's
 `upgrade` and `rollback` commands delegate to the same owner-run launcher. `migrate --plan --json`
 is read-only; migration requires a verified backup. Set `HIVE_AUTO_MIGRATE=true` explicitly for
 startup migrations outside a managed install. Slow or one-way automatic migrations are refused.
 `check --json` reports configuration without initializing state. No upgrade rotates signing keys
-or reseeds existing accounts. See [UPGRADING.md](https://github.com/ChefTaco/hive/blob/v1.2.2/UPGRADING.md)
+or reseeds existing accounts. See [UPGRADING.md](https://github.com/HiveMagnus/Hive/blob/v1.2.2/UPGRADING.md)
 for adoption, compatibility, recovery, update notices and container controls.
 
 **Native discovery in a suite install.** The suite controller sets a non-URL `JWT_ISSUER`

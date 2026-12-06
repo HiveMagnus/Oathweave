@@ -18,13 +18,13 @@
   ],
   "author": "ChefTaco",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/ChefTaco/Oathweave#readme",
+  "homepage": "https://github.com/HiveMagnus/Oathweave#readme",
   "bugs": {
-    "url": "https://github.com/ChefTaco/Oathweave/issues"
+    "url": "https://github.com/HiveMagnus/Oathweave/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ChefTaco/Oathweave.git"
+    "url": "git+https://github.com/HiveMagnus/Oathweave.git"
   },
   "type": "module",
   "bin": {
@@ -350,7 +350,7 @@
       "skills": "^1.1.0"
     },
     "summary": "Extract Oathweave identity with bound browser SSO and resource-specific permissions; legacy migration requires reviewed recovery.",
-    "notesUrl": "https://github.com/ChefTaco/hive/releases/tag/v1.2.2",
+    "notesUrl": "https://github.com/HiveMagnus/Hive/releases/tag/v1.2.2",
     "breaking": true
   }
 }

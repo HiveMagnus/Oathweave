@@ -14,14 +14,14 @@ RS256 JWT verification and RBAC middleware for Node.js backends. Ships a **Hono 
 ## Requirements
 
 - Node.js 20 or later
-- A running [Oathweave](https://github.com/ChefTaco/Oathweave) (formerly Hive IAM) server, which exposes its RS256 public key at `/api/v1/auth/public-key`
+- A running [Oathweave](https://github.com/HiveMagnus/Oathweave) (formerly Hive IAM) server, which exposes its RS256 public key at `/api/v1/auth/public-key`
 
 ## Installation
 
 This package lives in the Oathweave workspace and is not published to npm. The npm package
 `@hivemagnus/hive-iam-sdk` (last version 1.0.3, with the old `iam-core` default issuer) is retired:
 new services verify Oathweave tokens with the Oathweave verifier in
-[`@hivemagnus/hive-common`](https://github.com/ChefTaco/HiveCommon). Use this package from the
+[`@hivemagnus/hive-common`](https://github.com/HiveMagnus/HiveCommon). Use this package from the
 workspace (`npm ci` at the repository root), or build and pack it there:
 
 ```bash

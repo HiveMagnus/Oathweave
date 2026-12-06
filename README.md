@@ -2,7 +2,7 @@
 
 Oathweave is the identity and access management service for the Hive:Magnus suite. It issues RS256-signed JWTs, implements OAuth 2.0 and OpenID Connect, enforces role-based access control and keeps an append-only audit trail. A companion SDK lets other services verify its tokens locally.
 
-It is one product in the [Hive:Magnus](https://github.com/ChefTaco/hive) suite, and it also runs on its own. The [Hive installer](https://github.com/ChefTaco/hive#readme) deploys tested combinations of the suite's products.
+It is one product in the [Hive:Magnus](https://github.com/HiveMagnus/Hive) suite, and it also runs on its own. The [Hive installer](https://github.com/HiveMagnus/Hive#readme) deploys tested combinations of the suite's products.
 
 This project was extracted from Hive with its migration history and client protocols intact. `provenance.json` records the source revision and original file hashes.
 
@@ -34,10 +34,10 @@ operational scripts used to deploy and maintain them.
 Oathweave 2.x ships only as a container image, `ghcr.io/cheftaco/oathweave`, for
 `linux/amd64` and `linux/arm64`. Each release is tagged with its exact version (for
 example `2.10.1`; there is no `latest` tag), and its
-[GitHub release](https://github.com/ChefTaco/Oathweave/releases) records the image digest.
+[GitHub release](https://github.com/HiveMagnus/Oathweave/releases) records the image digest.
 
 **With the Hive suite.** Oathweave is normally installed by `hive.sh`, the
-[Hive suite controller](https://github.com/ChefTaco/hive#install-the-suite); every suite
+[Hive suite controller](https://github.com/HiveMagnus/Hive#install-the-suite); every suite
 profile includes it. The controller pins the image by digest from a signed release
 manifest, writes its configuration and secrets, and runs its private Redis. Use a current signed suite release for the reviewed product and datastore pins.
 
@@ -45,7 +45,7 @@ manifest, writes its configuration and secrets, and runs its private Redis. Use 
 `ghcr.io/cheftaco/hive-iam-server` are the legacy Hive IAM 1.x line, which predates this
 repository. `npm install` and `npx` resolve that package to 1.2.2, not to Oathweave 2.x,
 and `@hivemagnus/oathweave` is not published on npm. The
-[Hive README](https://github.com/ChefTaco/hive#the-retired-npm-packages) describes the 1.x line.
+[Hive README](https://github.com/HiveMagnus/Hive#the-retired-npm-packages) describes the 1.x line.
 
 **On its own.** Run the image with a Redis it can reach. The
 [server README](apps/iam-core/README.md#run-the-container-image) has a complete

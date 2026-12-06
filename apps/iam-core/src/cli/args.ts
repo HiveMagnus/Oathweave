@@ -58,7 +58,7 @@ Options:
   -h, --help         Show this help.
   -v, --version      Print the version.
 
-Data defaults to \${HIVE_HOME:-~/.hive}/iam. See https://github.com/ChefTaco/Oathweave/tree/main/apps/iam-core#readme
+Data defaults to \${HIVE_HOME:-~/.hive}/iam. See https://github.com/HiveMagnus/Oathweave/tree/main/apps/iam-core#readme
 `
 
 export function parseArgs(argv: readonly string[]): CliOptions {
