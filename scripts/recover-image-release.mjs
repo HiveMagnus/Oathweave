@@ -35,7 +35,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   const gh = path => JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8' }));
   const inspect = (reference, field) => JSON.parse(execFileSync('docker', ['buildx', 'imagetools', 'inspect', reference, '--format', `{{json .${field}}}`], { encoding: 'utf8' }));
   const commit = execFileSync('git', ['rev-parse', `${tag}^{commit}`], { encoding: 'utf8' }).trim();
-  const image = 'ghcr.io/cheftaco/oathweave';
+  const image = 'ghcr.io/hivemagnus/oathweave';
   const index = inspect(`${image}:${tag.slice(1)}`, 'Manifest');
   const images = Object.fromEntries(index.manifests.map(item => [item.digest, inspect(`${image}@${item.digest}`, 'Image')]));
   verifyRecovery({ tag, digest, repository, commit, index, images,

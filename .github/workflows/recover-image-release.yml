@@ -52,7 +52,7 @@ jobs:
           node scripts/recover-image-release.mjs
       - uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
         with:
-          subject-name: ghcr.io/cheftaco/oathweave
+          subject-name: ghcr.io/hivemagnus/oathweave
           subject-digest: ${{ steps.verified.outputs.digest }}
           push-to-registry: true
       - name: Record the existing image in the release
@@ -61,4 +61,4 @@ jobs:
           RELEASE_TAG: ${{ steps.verified.outputs.tag }}
           DIGEST: ${{ steps.verified.outputs.digest }}
         run: |
-          gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" --notes "Image: ghcr.io/cheftaco/oathweave@$DIGEST. Provenance recovered after the original image build succeeded."
+          gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" --notes "Image: ghcr.io/hivemagnus/oathweave@$DIGEST. Provenance recovered after the original image build succeeded."
