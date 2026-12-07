@@ -13,7 +13,7 @@ operational scripts used to deploy and maintain them.
 
 | Path | Purpose |
 | --- | --- |
-| [`apps/iam-core`](apps/iam-core) | `@hivemagnus/oathweave`: the identity server and its CLI (Hono, SQLite via Prisma, Redis): auth, users, roles, groups, service accounts, clients, sessions, MFA/WebAuthn, OAuth/OIDC, audit. Released as the container image `ghcr.io/cheftaco/oathweave` |
+| [`apps/iam-core`](apps/iam-core) | `@hivemagnus/oathweave`: the identity server and its CLI (Hono, SQLite via Prisma, Redis): auth, users, roles, groups, service accounts, clients, sessions, MFA/WebAuthn, OAuth/OIDC, audit. Released as the container image `ghcr.io/hivemagnus/oathweave` |
 | [`packages/iam-sdk`](packages/iam-sdk) | `@hivemagnus/oathweave-sdk`: JWT verification and RBAC middleware for Node.js and Hono, a workspace package (the npm `@hivemagnus/hive-iam-sdk` is retired; services use `@hivemagnus/hive-common`) |
 | [`scripts`](scripts) | Key generation, deployment, lockout reset, and end-to-end smoke tests |
 | [`docs`](docs) | [Architecture](docs/APP_ARCHITECTURE_IAM.md), [browser authentication](docs/BROWSER_AUTH.md), [browser SSO](docs/BROWSER_SSO.md), [technical identity enrollment](docs/IDENTITY_ENROLLMENT.md), `openapi.json` and the browser contract export |
@@ -31,7 +31,7 @@ operational scripts used to deploy and maintain them.
 
 ## Install
 
-Oathweave 2.x ships only as a container image, `ghcr.io/cheftaco/oathweave`, for
+Oathweave 2.x ships only as a container image, `ghcr.io/hivemagnus/oathweave`, for
 `linux/amd64` and `linux/arm64`. Each release is tagged with its exact version (for
 example `2.10.1`; there is no `latest` tag), and its
 [GitHub release](https://github.com/HiveMagnus/Oathweave/releases) records the image digest.
@@ -100,7 +100,7 @@ Workspace-specific shortcuts: `npm run iam-core:test`, `npm run iam-sdk:test`,
 
 Releases: pushing a `v*` tag runs `.github/workflows/release-image.yml`, which runs
 CI, builds the image for both architectures, publishes it to
-`ghcr.io/cheftaco/oathweave` with a build provenance attestation, and records the
+`ghcr.io/hivemagnus/oathweave` with a build provenance attestation, and records the
 digest in a GitHub release.
 
 ## Deployment

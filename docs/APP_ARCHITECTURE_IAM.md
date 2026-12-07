@@ -1,6 +1,6 @@
 # Oathweave architecture
 
-Oathweave (formerly Hive IAM) is the identity service of the Hive:Magnus suite. In a suite installation it runs as the container image `ghcr.io/cheftaco/oathweave` with its own private Redis. The native systemd deployment described here runs it as the strict TypeScript `hive-iam.service` under `/opt/hive-iam`, exposes HTTPS on port `4200`, stores operational data in SQLite, and uses local Redis for audit queues and rate-limit support.
+Oathweave (formerly Hive IAM) is the identity service of the Hive:Magnus suite. In a suite installation it runs as the container image `ghcr.io/hivemagnus/oathweave` with its own private Redis. The native systemd deployment described here runs it as the strict TypeScript `hive-iam.service` under `/opt/hive-iam`, exposes HTTPS on port `4200`, stores operational data in SQLite, and uses local Redis for audit queues and rate-limit support.
 
 ## Components
 
