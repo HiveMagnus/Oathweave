@@ -30,8 +30,8 @@ to the one 2.10.1 issues, and existing passwords, passkeys and sessions are unto
 - A client-credentials request that sends an `audience` the client was not granted is now refused
   with `400 invalid_target`. Before, the field was ignored and the token carried the client's
   configured audience. Sending the client's own configured audience, or no audience, is unchanged.
-  A client that has no audience at all (the built-in `hive-router` client, or a client without a
-  policy) must not send the field.
+  A client that has no audience to choose from (no configured audience and no stored grant, such
+  as the built-in `hive-router` client or a client without a policy) still has the field ignored.
 
 - Rebuilds the suite container images with Node.js 26.15.0.
 

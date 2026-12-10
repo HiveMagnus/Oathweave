@@ -84,7 +84,11 @@ What the database layer can add, and what it cannot change:
   and lifetime. Without the field a client gets its environment audience as before, or its only
   stored grant if it has no environment policy. A client with several stored grants and no
   environment policy must name one. A request for an audience the client was not granted answers
-  `400 invalid_target` and is audited (`oauth.client_credentials_refused`). A stored grant cannot
+  `400 invalid_target` and is audited (`oauth.client_credentials_refused`). A client with no
+  audience to choose from (no environment audience and no stored grant) has the field ignored, as
+  before. A stored grant is for the client's own client-credentials tokens only: the audience and
+  issuer of a person's token for that client (authorization code, device, refresh, token-exchange
+  subject) come from its browser policy or environment machine policy alone. A stored grant cannot
   redefine the audience an environment policy sets, cannot change the client's issuer, and cannot
   extend a built-in client.
 - **Browser clients the environment does not name** (`hivexui-…`), with an audience and a
@@ -97,7 +101,16 @@ Such a row can never carry an `iam:*` permission, and never an audience other th
 `<product>@<installationId>` or `hive-registry` (for token exchange this covers the accepted
 subject audiences too). The guard runs when a row is written and again every time the layer is
 loaded, so a row that reaches a table some other way grants nothing; it is logged once and
-ignored. A row is changed or removed only by its owner. Rows without an `installationId` belong to
+ignored. A row is changed or removed only by its owner.
+
+**Who owns a client.** An installation's machine and token-exchange rows can name only that
+installation's own clients: a client id that starts with `<installationId>_` (installation ids
+have no underscore, so the prefix names one installation). Such a row is refused for a client the
+environment gives a policy. All stored rows of one kind for a client have one owner, the oldest
+row's; a row of another owner is refused. These rules hold on write and on load, like the guard,
+so one installation can never add audiences to, or decide the issuer of, a client that is not its
+own. Browser client ids (`hivexui-…`) are not tied to an installation by their name; a browser
+policy has one row per client and is changed only by its owner. Rows without an `installationId` belong to
 this server and are not subject to the guard. Environment policies are not subject to it either.
 
 The server loads the database layer at start and reloads it after every write and every 30
