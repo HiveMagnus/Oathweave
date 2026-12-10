@@ -6,6 +6,7 @@ import { isActorClaim } from '../services/actor-claim.js'
 import type { Principal } from '../types/index.js'
 import { isRouterProxyPrincipal, routerOperatorAttributed } from '../services/router-operator.js'
 import { actingPartyOf, runWithActingParty } from '../services/acting-party.js'
+import { INSTALLATION_CLAIM } from '../services/installation-access.js'
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
@@ -61,6 +62,7 @@ function mayUseThisApi(payload: AccessTokenPayload, path: string, method: string
   if (!payload.clientId) return true
   const policy = policyRegistry.browserPolicy(payload.clientId)
   if (policy) return policy.audience === 'oathweave' || path === USERINFO_PATH
+  if (payload.actorType !== 'USER' && payload[INSTALLATION_CLAIM] !== undefined) return path === USERINFO_PATH
   // Service tokens (client_credentials, service accounts) carry only what their policy grants.
   if (payload.actorType !== 'USER') return true
   return RELYING_PARTY_PATHS.has(path)

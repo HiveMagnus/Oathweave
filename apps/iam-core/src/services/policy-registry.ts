@@ -506,7 +506,8 @@ export class PolicyRegistry {
       nativeIssuer,
       ...fixed.map((id) => issuerForClient(id, nativeIssuer)),
       ...((process.env.IAM_ENROLLMENT_PRODUCTS_JSON || process.env.IAM_ENROLLMENT_INSTALLATIONS_JSON) ? [issuerForClient(ENROLLMENT_ACTOR, nativeIssuer)] : []),
-      ...this.#storedBrowserIssuer(stored, nativeIssuer),
+      // Linked enrollment uses the configured browser issuer without legacy enrollment env.
+      ...this.#storedBrowserIssuer(stored || Boolean(process.env.IAM_BROWSER_ISSUER), nativeIssuer),
     ])]
   }
 

@@ -31,7 +31,7 @@ import { ApiError } from '../types/index.js'
 import { getPrivateKey, getSigningKeyId } from '../utils/keys.js'
 import { logAuditEvent } from './audit-service.js'
 import type { ActorClaim } from './actor-claim.js'
-import { parsePermissionList, userTokenGrants } from './effective-grants.js'
+import { parsePermissionList, userTokenGrants, type TokenGrants } from './effective-grants.js'
 import { TOKEN_EXCHANGE_GRANT, type SubjectTokenTypeName } from './token-exchange-policy.js'
 import { policyRegistry, type EffectiveTokenExchangePolicy, type TokenExchangeAudience } from './policy-registry.js'
 import { IAM_API_AUDIENCE } from './token-exchange-environment.js'
@@ -140,6 +140,8 @@ export interface DelegationRequest {
   /** The `act` claim. */
   readonly act: ActorClaim
   readonly subject: DelegationSubject
+  /** Current grants already resolved in the trusted scope of an internal delegation. */
+  readonly resolvedGrants?: TokenGrants
   readonly target: DelegationTarget
   /** Requested permissions; undefined asks for everything the policy allows. */
   readonly requested?: readonly string[] | undefined
@@ -171,7 +173,7 @@ export interface Delegation {
  */
 export async function delegate(request: DelegationRequest): Promise<Delegation> {
   const { subject, target } = request
-  const { permissions: heldList, roles: roleList } = await userTokenGrants(subject.sub)
+  const { permissions: heldList, roles: roleList } = request.resolvedGrants ?? await userTokenGrants(subject.sub)
   const held = new Set(heldList)
   const roles = new Set(roleList)
   const wanted = [...new Set(request.requested ?? target.offered)]

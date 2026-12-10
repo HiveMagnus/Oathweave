@@ -2,24 +2,34 @@
 
 ## [Unreleased]
 
-**Upgrade notes.** One database migration, applied on start under `HIVE_AUTO_MIGRATE=true` or by
+**Upgrade notes.** Two database migrations, applied on start under `HIVE_AUTO_MIGRATE=true` or by
 `migrate`; a Hive suite upgrade to this release needs `--allow-migrations`:
 
 - `20261210000000_runtime_policies` adds three empty tables (`machine_client_audience_grants`,
   `browser_client_policies`, `token_exchange_policies`) and changes no existing table or row.
   Oathweave 2.10.1 and older refuse to start on a database that has it (unknown migration). Roll
-  back by restoring the pre-migration backup, or, because the migration only adds tables, by
-  dropping the three tables and deleting its row from `_prisma_migrations`.
+  back by restoring the pre-migration backup.
+- `20261210000100_installation_links` adds the linked installations, keys, join tokens, signed
+  request nonces and scoped role assignments. Existing clients gain a nullable link owner.
+  To roll back after applying either migration, restore the pre-migration backup.
 
-Existing configuration behaves as before: with the three tables empty, every token is identical
-to the one 2.10.1 issues, and existing passwords, passkeys and sessions are untouched.
+Existing configuration, credentials and sessions continue to work. The Agent server join
+endpoints require Ops link configuration before they can enroll a server.
 
 ### Added
+
+- **Agent server links.** Ops operators issue single-use join tokens and approve an Agent server
+  after comparing the Ed25519 key fingerprint. The linked server signs its later requests to
+  read its configuration, obtain its own Registry writer credential, rotate credentials or
+  leave. See [Agent server links](docs/INSTALLATION_LINKS.md).
+- **Scoped browser and enrollment access.** New links require per-installation role assignments.
+  The public Agents UI client rotates a session-bound refresh token to request one local product
+  audience at a time. Linked enrollment issues product-only delegations for the same server.
 
 - **Run-time policies.** Machine-client, browser-client and token-exchange policies can now also
   be stored in the database, on top of `IAM_MACHINE_CLIENT_POLICIES`, `IAM_BROWSER_CLIENT_POLICIES`
   and `IAM_TOKEN_EXCHANGE_POLICIES`, and take effect without a restart. The environment settings
-  win wherever both name the same thing. No API writes stored policies yet. See
+  win wherever both name the same thing. Link approval provisions installation-owned policies. See
   [Run-time policies](docs/APP_ARCHITECTURE_IAM.md#run-time-policies).
 - **`audience` on the client-credentials grant.** A machine client that has been granted further
   audiences names one in the `audience` form field and receives a token for it, with that grant's

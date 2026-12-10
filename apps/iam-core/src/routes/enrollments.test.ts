@@ -6,16 +6,18 @@ import { EnrollmentStore } from '../services/enrollment-store.js'
 import { enrollmentCipher } from '../services/enrollment-cipher.js'
 import { EnrollmentRequestSchema } from '../schemas/enrollments.js'
 import { errorHandler } from '../middleware/error-handler.js'
-const mocks=vi.hoisted(()=>({stores:new Map<string,unknown>(),subject:'fixture-operator'}))
+const mocks=vi.hoisted(()=>({stores:new Map<string,unknown>(),subject:'fixture-operator',findInstallation:vi.fn(),listInstallations:vi.fn(),access:vi.fn()}))
 vi.mock('../config/env.js',()=>({env:{DATABASE_URL:'file:/opt/identity/state.sqlite',COOKIE_SECRET:'f'.repeat(64)}}))
 vi.mock('../db/client.js',()=>({prisma:{}}))
+vi.mock('../services/installation-links.js',()=>({findInstallation:mocks.findInstallation,listInstallations:mocks.listInstallations}))
+vi.mock('../services/installation-access.js',()=>({INSTALLATION_CLAIM:'hive_installation',resolveInstallationAccess:mocks.access}))
 vi.mock('../middleware/auth.js',()=>({authMiddleware:async(c:import('hono').Context,next:()=>Promise<void>)=>{c.set('principal',{sub:mocks.subject,actorType:'USER',roles:[],permissions:['iam:sa:read','iam:sa:write'],sessionId:'fixture-session'});await next()}}))
 vi.mock('../middleware/recent-session.js',()=>({requireRecentSession:async(_c:unknown,next:()=>Promise<void>)=>next()}))
 vi.mock('../services/enrollment-runtime.js',async original=>({...await original<typeof import('../services/enrollment-runtime.js')>(),enrollmentStore:(settings:{installationId:string})=>mocks.stores.get(settings.installationId)}))
 const {enrollmentsRouter}=await import('./enrollments.js')
 const app=new Hono().route('/api/v1/enrollments',enrollmentsRouter).onError(errorHandler)
 const products=(name:string)=>({emberpath:{url:`https://${name}-models.example.com/api`},hivemem:{url:`https://${name}-memory.example.com/v1`}})
-beforeEach(()=>{mocks.subject='fixture-operator';vi.stubEnv('IAM_BROWSER_ISSUER','https://identity.example.com');vi.stubEnv('IAM_ENROLLMENT_INSTALLATION_ID','');vi.stubEnv('IAM_ENROLLMENT_PRODUCTS_JSON','');vi.stubEnv('IAM_ENROLLMENT_INSTALLATIONS_JSON',JSON.stringify({first:{products:products('first'),operatorSubjects:['fixture-operator']},second:{products:products('second'),operatorSubjects:['other-operator']}}))})
+beforeEach(()=>{mocks.subject='fixture-operator';mocks.findInstallation.mockResolvedValue(null);mocks.listInstallations.mockResolvedValue({data:[],nextCursor:null});mocks.access.mockResolvedValue(null);vi.stubEnv('IAM_BROWSER_ISSUER','https://identity.example.com');vi.stubEnv('IAM_ENROLLMENT_INSTALLATION_ID','');vi.stubEnv('IAM_ENROLLMENT_PRODUCTS_JSON','');vi.stubEnv('IAM_ENROLLMENT_INSTALLATIONS_JSON',JSON.stringify({first:{products:products('first'),operatorSubjects:['fixture-operator']},second:{products:products('second'),operatorSubjects:['other-operator']}}))})
 it('selects and authorizes namespaces before inventory or secret recovery even when browser controls are bypassed',async()=>{
  const database=new Database(':memory:');try{
  for(const name of readdirSync(new URL('../../prisma/migrations/',import.meta.url)).filter(name=>/^\d/.test(name)).sort())database.exec(readFileSync(new URL(`../../prisma/migrations/${name}/migration.sql`,import.meta.url),'utf8'))
@@ -32,4 +34,11 @@ it('selects and authorizes namespaces before inventory or secret recovery even w
  const owned=await app.request(`/api/v1/enrollments/fixture-agent/operations/${operationId}?installationId=first`);expect(owned.status).toBe(200);expect((await owned.json()).secrets.iamApiKey).toBe('secret-first')
  mocks.subject='other-operator';expect((await app.request(`/api/v1/enrollments/fixture-agent/operations/${operationId}?installationId=first`)).status).toBe(403)
  }finally{database.close();mocks.stores.clear();vi.unstubAllEnvs()}
+})
+it('does not fall back to a legacy endpoint after its linked installation has been suspended', async () => {
+  const first = { id: 'first', status: 'suspended' }
+  mocks.findInstallation.mockResolvedValue(first)
+  mocks.listInstallations.mockResolvedValue({ data: [first], nextCursor: null })
+  expect((await app.request('/api/v1/enrollments?installationId=first')).status).toBe(404)
+  expect(await (await app.request('/api/v1/enrollments/installations')).json()).toEqual({ installations: [] })
 })

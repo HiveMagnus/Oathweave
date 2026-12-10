@@ -2,6 +2,7 @@ import { sha256Hex } from '@hivemagnus/hive-common/secrets'
 import { getBrowserOpenIdConfiguration } from '../services/browser-discovery.js'
 import { issuerForClient } from '../services/browser-policies.js'
 import { policyRegistry } from '../services/policy-registry.js'
+import { isInstallationBrowserClient } from '../services/installation-browser.js'
 import {
   optionalBrowserAuthorization,
   requireBrowserOrigin,
@@ -388,7 +389,7 @@ oauthRouter.post('/token', clientEndpointRateLimit('rl:token'), async (c) => {
         ip,
         clientId,
         c.req.header('user-agent'),
-        { clientAuthenticated },
+        { clientAuthenticated, ...(isInstallationBrowserClient(clientId) ? { audience: params.audience } : {}) },
       )
       return c.json({
         access_token: tokenPair.accessToken,
@@ -402,6 +403,9 @@ oauthRouter.post('/token', clientEndpointRateLimit('rl:token'), async (c) => {
       }
       if (err instanceof ApiError && err.code === 'UNAUTHORIZED_CLIENT') {
         return c.json({ error: 'unauthorized_client', error_description: err.message }, 400)
+      }
+      if (err instanceof ApiError && err.code === 'INVALID_TARGET') {
+        return c.json({ error: 'invalid_target', error_description: err.message }, 400)
       }
       return c.json(
         {
@@ -553,6 +557,9 @@ oauthRouter.post('/token', clientEndpointRateLimit('rl:token'), async (c) => {
   const auth = await authenticate(clientId)
   if (auth instanceof Response) return auth
   const clientAuthenticated = auth.authenticated
+  if (isInstallationBrowserClient(clientId) && params.audience !== undefined) {
+    return c.json({ error: 'invalid_target', error_description: 'Select a product audience when refreshing the Agent server session' }, 400)
+  }
 
   try {
     const result = await exchangeAuthorizationCode(
@@ -590,7 +597,7 @@ oauthRouter.post('/token', clientEndpointRateLimit('rl:token'), async (c) => {
       response['id_token'] = idToken
     }
 
-    if (policyRegistry.isBrowserClient(clientId)) {
+    if (policyRegistry.isBrowserClient(clientId) && !isInstallationBrowserClient(clientId)) {
       await prisma.refreshToken.deleteMany({
         where: {
           tokenHash: sha256Hex(result.refreshToken),
@@ -647,7 +654,7 @@ oauthRouter.get('/userinfo', authMiddleware, async (c) => {
     ...(wants('email') ? { email: user.email, email_verified: false } : {}),
     ...(wants('profile') ? { preferred_username: user.username, name: user.displayName } : {}),
     // Direct and group roles, as the user's tokens carry them.
-    roles: (await userTokenGrants(user.id)).roles,
+    roles: isInstallationBrowserClient(principal.clientId) ? principal.roles : (await userTokenGrants(user.id)).roles,
   })
 })
 

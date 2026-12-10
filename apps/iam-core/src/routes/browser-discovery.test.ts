@@ -11,10 +11,12 @@ vi.mock('../db/client.js',()=>({prisma:{client:{findUnique:fixtures.client}}}))
 vi.mock('../services/audit-service.js',()=>({logAuditEvent:vi.fn()}))
 vi.stubEnv('IAM_BROWSER_CLIENT_POLICIES',JSON.stringify({'hivexui-fixture':{audience:'cindertrace',permissions:['security:read']}}))
 const { oauthRouter } = await import('./oauth.js')
+const { policyRegistry } = await import('../services/policy-registry.js')
 const app = new Hono().route('/oauth',oauthRouter).onError(errorHandler)
 const url='/oauth/.well-known/openid-configuration'
 beforeEach(()=>{
  fixtures.client.mockReset().mockResolvedValue({active:true,clientType:'public'})
+ policyRegistry.clearDatabaseLayer()
  fixtures.env.IAM_BROWSER_ISSUER='https://identity.example.com'
  fixtures.env.IAM_BROWSER_AUTHORIZATION_URL='https://identity.example.com/auth/authorize'
  fixtures.env.IAM_BROWSER_API_BASE_URL='https://identity.example.com/api/oathweave'
@@ -25,6 +27,13 @@ it('returns the configured browser issuer/interactive portal and ignores all for
  const body=BrowserOpenIdConfigurationSchema.parse(await response.json())
  expect(body).toMatchObject({issuer:'https://identity.example.com',authorization_endpoint:'https://identity.example.com/auth/authorize',token_endpoint:'https://identity.example.com/api/oathweave/oauth/token',userinfo_endpoint:'https://identity.example.com/api/oathweave/oauth/userinfo',jwks_uri:'https://identity.example.com/api/oathweave/oauth/jwks',token_endpoint_auth_methods_supported:['none'],grant_types_supported:['authorization_code'],code_challenge_methods_supported:['S256']})
  expect(fixtures.client).toHaveBeenCalledWith({where:{id:'hivexui-fixture'},select:{active:true,clientType:true}})
+})
+it('advertises refresh only for a registered Agent server browser client',async()=>{
+ const clientId='hivexui-agents--agent-one'
+ expect(policyRegistry.replaceDatabaseLayer({browserPolicies:[{clientId,installationId:'agent-one',audience:'hivexui@agent-one',permissions:[]}]})).toEqual([])
+ const response=await app.request(url+'?client_id='+clientId)
+ expect(response.status).toBe(200)
+ expect(BrowserOpenIdConfigurationSchema.parse(await response.json()).grant_types_supported).toEqual(['authorization_code','refresh_token'])
 })
 it('rejects ambiguous, empty and unregistered selections without accessing any client',async()=>{
  for(const query of ['client_id=','client_id=hivexui-unknown','client_id=native-client','client_id=hivexui-fixture&client_id=hivexui-fixture']) {

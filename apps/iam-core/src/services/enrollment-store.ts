@@ -124,8 +124,8 @@ export class EnrollmentStore {
       this.complete(lease, operationId, 'iam', id, row.action === 'disable' ? undefined : rawKey)
     })
   }
-  finish(lease: Lease, operationId: string): void {
-    this.transaction(() => { this.fence(lease); const row = this.operation(operationId), steps = JSON.parse(row.stepsJson) as Record<string, Step>; const required = row.action === 'disable' ? Object.entries(JSON.parse(row.identifiersJson) as Record<string, string | null>).filter(([, id]) => id).map(([key]) => ({ iamServiceAccountId: 'iam', routerClientKeyId: 'emberpath', memoryAgentId: 'hivemem' })[key]) : ['iam', 'emberpath', 'hivemem']; const done = required.every(product => product && steps[product]?.ok); this.database.prepare('UPDATE ActorLifecycleOperation SET status = ?, updatedAt = ? WHERE id = ?').run(done ? 'completed' : 'partial', this.now(), this.key(operationId)); if (done) this.database.prepare('UPDATE ActorEnrollment SET status = ?, updatedAt = ? WHERE actorId = ?').run(row.action === 'disable' ? 'contained' : 'completed', this.now(), this.key(row.actorId)) })
+  finish(lease: Lease, operationId: string, includeIam = true): void {
+    this.transaction(() => { this.fence(lease); const row = this.operation(operationId), steps = JSON.parse(row.stepsJson) as Record<string, Step>; const required = row.action === 'disable' ? Object.entries(JSON.parse(row.identifiersJson) as Record<string, string | null>).filter(([, id]) => id).map(([key]) => ({ iamServiceAccountId: 'iam', routerClientKeyId: 'emberpath', memoryAgentId: 'hivemem' })[key]) : (includeIam ? ['iam', 'emberpath', 'hivemem'] : ['emberpath', 'hivemem']); const done = required.every(product => product && steps[product]?.ok); this.database.prepare('UPDATE ActorLifecycleOperation SET status = ?, updatedAt = ? WHERE id = ?').run(done ? 'completed' : 'partial', this.now(), this.key(operationId)); if (done) this.database.prepare('UPDATE ActorEnrollment SET status = ?, updatedAt = ? WHERE actorId = ?').run(row.action === 'disable' ? 'contained' : 'completed', this.now(), this.key(row.actorId)) })
   }
   result(operationId: string) {
     this.expire()

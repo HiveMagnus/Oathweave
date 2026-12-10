@@ -1,12 +1,14 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { generateKeyPair, exportJWK, jwtVerify, SignJWT } from 'jose'
 import { Hono } from 'hono'
-const mocks = vi.hoisted(() => ({ session: vi.fn(), direct: vi.fn(), groups: vi.fn(), audit: [] as { eventType: string; clientId?: string; detail?: Record<string, unknown> }[], keys: {} as { privateKey?: CryptoKey; publicKey?: CryptoKey; jwks?: unknown } }))
+const mocks = vi.hoisted(() => ({ session: vi.fn(), direct: vi.fn(), groups: vi.fn(), linked: vi.fn(), audit: [] as { eventType: string; clientId?: string; detail?: Record<string, unknown> }[], keys: {} as { privateKey?: CryptoKey; publicKey?: CryptoKey; jwks?: unknown } }))
 vi.mock('../db/client.js', () => ({ prisma: { session: { findFirst: mocks.session }, userRoleAssignment: { findMany: mocks.direct }, groupMember: { findMany: mocks.groups } } }))
+vi.mock('./installation-access.js', () => ({ INSTALLATION_CLAIM: 'hive_installation', resolveInstallationAccess: mocks.linked }))
 vi.mock('../queue/audit-queue.js', () => ({ auditQueue: { add: async (_name: string, event: (typeof mocks.audit)[number]) => { mocks.audit.push(event); return { id: '1' } } } }))
 vi.mock('../config/env.js', () => ({ env: { JWT_ISSUER: 'native-identity', JWT_ACCESS_TTL: 3600 } }))
 vi.mock('../utils/keys.js', () => ({ getPrivateKey: async () => mocks.keys.privateKey, getSigningKeyId: async () => 'fixture-signing', getPublishedSigningJwks: async () => mocks.keys.jwks }))
 const { enrollmentDelegation } = await import('./enrollment-delegation.js')
+const { assertLinkedEnrollmentDelegation } = await import('./enrollment-delegation-policy.js')
 const { delegate } = await import('./token-exchange.js')
 const { verifyAccessToken } = await import('./token-service.js')
 const { authMiddleware } = await import('../middleware/auth.js')
@@ -18,6 +20,7 @@ beforeEach(() => {
  // The operator holds router keys directly and the HiveMem product-admin grant through a group.
  mocks.direct.mockResolvedValue([{role:{name:'Fixture Role',permissions:JSON.stringify(['router:keys:write'])}}])
  mocks.groups.mockResolvedValue([{group:{roles:[{role:{name:'Fixture Group Role',permissions:JSON.stringify(['hivemem:admin:all'])}}]}}])
+ mocks.linked.mockReset()
  mocks.audit.length = 0
 })
 it('uses a dedicated server identity with exact audience, a 60-second lifetime and downscoped current grants',async()=>{
@@ -63,6 +66,37 @@ it('keeps the enrollment ceiling: a wildcard grant does not count, nothing is na
  await expect(enrollmentDelegation(principal,'hivemem',['hivemem:*'])).rejects.toThrow(/operator/)
  await expect(enrollmentDelegation({...principal,act:{sub:'gateway'}},'hivemem',['hivemem:memories:read'])).rejects.toThrow(/delegated/)
  expect(mocks.audit).toEqual([])
+})
+it('binds linked enrollment to one exact product audience and the operator’s current installation access', async () => {
+  vi.stubEnv('IAM_ENROLLMENT_PRODUCTS_JSON', '')
+  vi.stubEnv('IAM_ENROLLMENT_INSTALLATIONS_JSON', '')
+  mocks.direct.mockResolvedValue([])
+  mocks.groups.mockResolvedValue([])
+  mocks.linked.mockImplementation(async (userId: string, installationId: string) =>
+    userId === principal.sub && installationId === 'agents-one'
+      ? { roles: ['Fixture Installation Operator'], permissions: ['hivemem:admin:all'] }
+      : null)
+  const token = await enrollmentDelegation(principal, 'hivemem', ['hivemem:memories:read'], 'agents-one')
+  const { payload } = await jwtVerify(token, pair.publicKey, {
+    issuer: 'https://identity.example.com', audience: 'hivemem@agents-one',
+  })
+  expect(payload).toMatchObject({
+    hive_installation: 'agents-one', delegationVersion: 1, permissions: ['hivemem:memories:read'],
+    act: { sub: 'oathweave-enrollment' }, roles: [],
+  })
+  await expect(verifyAccessToken(token)).resolves.toMatchObject({ aud: 'hivemem@agents-one' })
+  await expect(enrollmentDelegation(principal, 'hivemem', ['hivemem:memories:read'], 'agents-two'))
+    .rejects.toMatchObject({ code: 'INSTALLATION_ACCESS_DENIED' })
+  await expect(enrollmentDelegation(principal, 'emberpath', ['router:keys:write'], 'agents-one'))
+    .rejects.toMatchObject({ code: 'PRODUCT_PERMISSION_REQUIRED' })
+  await expect(assertLinkedEnrollmentDelegation({ ...payload, aud: 'hivemem@agents-two' }))
+    .rejects.toThrow(/installation-bound/)
+  await expect(assertLinkedEnrollmentDelegation({ ...payload, hive_installation: undefined }))
+    .rejects.toThrow(/installation-bound/)
+  mocks.linked.mockResolvedValue({ roles: ['Fixture Reader'], permissions: ['hivemem:context:read'] })
+  await expect(verifyAccessToken(token)).rejects.toThrow(/no longer granted/)
+  mocks.linked.mockResolvedValue(null)
+  await expect(verifyAccessToken(token)).rejects.toThrow(/inactive or not granted/)
 })
 it('names the presented token whose expiry ends the delegation',async()=>{
  const now=Math.floor(Date.now()/1000)

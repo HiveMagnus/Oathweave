@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { decodeJwt, exportJWK, generateKeyPair } from 'jose'
 import { createHash } from 'node:crypto'
 import { OATHWEAVE_MAX_TOKEN_LENGTH } from '@hivemagnus/hive-common/oathweave'
+import { resetFakeRedis } from '../test-support/fake-redis.js'
 
 const state = vi.hoisted(() => ({
   stored: null as null | {
@@ -13,9 +14,13 @@ const state = vi.hoisted(() => ({
     expiresAt: Date
   },
   session: null as null | { userId: string; revokedAt: Date | null; expiresAt: Date },
-  client: null as null | { active: boolean; clientType: string; grantTypes: string },
+  client: null as null | { active: boolean; clientType: string; grantTypes: string; installationId?: string },
+  installationState: 'active',
+  installationGrants: null as null | { roles: string[]; permissions: string[] },
   groupRoles: [] as { name: string; permissions: string }[],
   created: [] as { clientId: string | null; sessionId: string; expiresAt?: Date }[],
+  retainSuccessor: false,
+  successor: null as null | { tokenHash: string; expiresAt: Date; revokedAt: null },
   revokedSessions: [] as string[],
   audits: [] as string[],
   keys: {} as { privateKey?: unknown; jwks?: { keys: Record<string, unknown>[] } },
@@ -61,6 +66,12 @@ vi.mock('./session-service.js', () => ({
 vi.mock('./audit-service.js', () => ({
   logAuditEvent: vi.fn(async (event: { eventType: string }) => void state.audits.push(event.eventType)),
 }))
+vi.mock('./installation-links.js', () => ({
+  findInstallation: async () => ({ status: state.installationState, products: ['emberpath', 'hivemem'] }),
+}))
+vi.mock('./installation-access.js', () => ({
+  resolveInstallationAccess: async () => state.installationGrants,
+}))
 vi.mock('../db/client.js', () => {
   const prisma = {
     refreshToken: {
@@ -70,10 +81,12 @@ vi.mock('../db/client.js', () => {
         row.revokedAt = new Date()
         return { count: 1 }
       }),
-      findUnique: vi.fn(async () => (state.stored ? { ...state.stored } : null)),
+      findUnique: vi.fn(async ({ where }: { where: { tokenHash: string } }) =>
+        state.successor?.tokenHash === where.tokenHash ? state.successor : state.stored ? { ...state.stored } : null),
       create: vi.fn(
-        async ({ data }: { data: { clientId: string | null; sessionId: string; expiresAt: Date } }) => {
+        async ({ data }: { data: { clientId: string | null; sessionId: string; expiresAt: Date; tokenHash: string } }) => {
           state.created.push({ clientId: data.clientId, sessionId: data.sessionId, expiresAt: data.expiresAt })
+          if (state.retainSuccessor) state.successor = { ...data, revokedAt: null }
           return data
         },
       ),
@@ -114,8 +127,10 @@ vi.mock('../db/client.js', () => {
 })
 
 const { issueTokenPair, rotateRefreshToken, verifyAccessToken } = await import('./token-service.js')
+const { policyRegistry } = await import('./policy-registry.js')
 
 beforeEach(async () => {
+  resetFakeRedis()
   const pair = await generateKeyPair('RS256')
   state.keys.privateKey = pair.privateKey
   state.keys.jwks = {
@@ -125,6 +140,11 @@ beforeEach(async () => {
   state.revokedSessions.length = 0
   state.audits.length = 0
   state.groupRoles = []
+  state.installationState = 'active'
+  state.installationGrants = null
+  state.retainSuccessor = false
+  state.successor = null
+  policyRegistry.clearDatabaseLayer()
   state.stored = {
     tokenHash: 'fixture',
     userId: 'fixture-user',
@@ -295,4 +315,63 @@ it('refuses a refresh token whose session belongs to another account or is gone'
   state.session = null
   await expect(rotateRefreshToken('fixture-refresh')).rejects.toMatchObject({ status: 401 })
   expect(state.created).toEqual([])
+})
+
+const agentClient = 'hivexui-agents--fixture-one'
+
+function configureAgentBrowser() {
+  state.stored!.clientId = agentClient
+  state.client!.installationId = 'fixture-one'
+  state.installationGrants = { roles: ['SUPER_ADMIN'], permissions: ['*', 'iam:users:write'] }
+  expect(policyRegistry.replaceDatabaseLayer({ browserPolicies: [{
+    clientId: agentClient, installationId: 'fixture-one', audience: 'hivexui@fixture-one', permissions: [],
+  }] })).toEqual([])
+}
+
+it('rotates the Agent browser token for one local product using scoped permissions', async () => {
+  configureAgentBrowser()
+  const pair = await rotateRefreshToken('fixture-refresh', undefined, agentClient, undefined, { audience: 'hivemem@fixture-one' })
+  expect(await verifyAccessToken(pair.accessToken)).toMatchObject({
+    aud: 'hivemem@fixture-one', hive_installation: 'fixture-one', sessionId: 'fixture-session',
+    roles: [], permissions: ['hivemem:admin:all'],
+  })
+  expect(pair.expiresIn).toBeLessThanOrEqual(900)
+  expect(state.created[0]).toMatchObject({ clientId: agentClient, sessionId: 'fixture-session' })
+  state.installationGrants = { roles: ['VIEWER'], permissions: [] }
+  await expect(verifyAccessToken(pair.accessToken)).rejects.toMatchObject({ code: 'INVALID_TOKEN' })
+})
+
+it.each(['hivemem', 'hivemem@fixture-two', 'chattermost@fixture-one', 'hive-registry', 'oathweave@fixture-one'])(
+  'refuses an Agent browser refresh target outside its portfolio (%s) before rotation',
+  async audience => {
+    configureAgentBrowser()
+    await expect(rotateRefreshToken('fixture-refresh', undefined, agentClient, undefined, { audience }))
+      .rejects.toMatchObject({ code: 'INVALID_TARGET' })
+    expect(state.stored!.revokedAt).toBeNull()
+    expect(state.created).toEqual([])
+  },
+)
+
+it('refuses Agent browser rotation after suspension or removal of the user grant', async () => {
+  configureAgentBrowser()
+  state.installationState = 'suspended'
+  await expect(rotateRefreshToken('fixture-refresh', undefined, agentClient)).rejects.toMatchObject({ code: 'ACCESS_DENIED' })
+  state.installationState = 'active'
+  state.installationGrants = null
+  await expect(rotateRefreshToken('fixture-refresh', undefined, agentClient)).rejects.toMatchObject({ code: 'ACCESS_DENIED' })
+  expect(state.stored!.revokedAt).toBeNull()
+  expect(state.created).toEqual([])
+})
+
+it('returns the same scoped rotation on retry and keeps a different audience from using it', async () => {
+  configureAgentBrowser()
+  state.retainSuccessor = true
+  const rotate = (audience: string) => rotateRefreshToken('fixture-refresh', undefined, agentClient, undefined, { audience })
+  const first = await rotate('hivemem@fixture-one')
+  await expect(rotate('emberpath@fixture-one')).rejects.toMatchObject({ code: 'INVALID_REFRESH_TOKEN' })
+  await expect(rotate('hivemem@fixture-one')).resolves.toMatchObject({
+    accessToken: first.accessToken, refreshToken: first.refreshToken,
+  })
+  expect(state.created).toHaveLength(1)
+  expect(state.revokedSessions).toEqual([])
 })

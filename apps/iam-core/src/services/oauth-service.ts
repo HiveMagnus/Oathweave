@@ -17,11 +17,13 @@ import { TOKEN_EXCHANGE_GRANT, tokenExchangeEnabled } from './token-exchange.js'
 import { ApiError } from '../types/index.js'
 import { getPublishedSigningJwks } from '../utils/keys.js'
 import { issueTokenPair } from './token-service.js'
+import { installationBrowserAccess, isInstallationBrowserClient, requireInstallationBrowserScope } from './installation-browser.js'
 import { createSession, revokeSession } from './session-service.js'
 import { parsePermissionList, userTokenGrants } from './effective-grants.js'
 import { checkIpAllowlist } from '../utils/ip-allowlist.js'
 import { logAuditEvent } from './audit-service.js'
 import { assertClientAuthAllowed, recordClientAuthFailure, verifyClientSecret } from './client-auth-guard.js'
+import { verifyInstallationClientSecret } from './installation-clients.js'
 
 // ── Constants ──
 
@@ -139,6 +141,12 @@ export async function createAuthorizationCode(
     throw new ApiError(400, 'INVALID_REQUEST', 'Only S256 code_challenge_method is supported')
   }
 
+  if (isInstallationBrowserClient(client.id)) {
+    requireInstallationBrowserScope(params.scope)
+    if (!params.browserSessionId) throw new ApiError(403, 'ACCESS_DENIED', 'Agent server authorization requires a browser session')
+    await installationBrowserAccess(userId, client.id)
+  }
+
   // Generate authorization code (cryptographically secure)
   const code = randomBytes(32).toString('base64url')
   const authSessionId = params.browserSessionId ?? params.authSessionId
@@ -200,6 +208,7 @@ export async function validateAuthorizeRequest(params: AuthorizeParams): Promise
   if (!client || !client.active) {
     throw new ApiError(400, 'INVALID_CLIENT', 'Unknown or inactive client')
   }
+  if (isInstallationBrowserClient(client.id)) requireInstallationBrowserScope(params.scope)
 
   try { validateBrowserAuthorization(client, params) } catch { throw new ApiError(400, 'INVALID_REQUEST', 'Invalid registered redirect URI or S256 PKCE challenge') }
 
@@ -287,7 +296,9 @@ export async function authenticateTokenClient(
         : 'Public clients cannot authenticate with a secret',
     )
   }
-  if (!(await verifyClientSecret(ipAddress, clientId, client.secretHash, presentedSecret))) {
+  if (client.installationId) {
+    if (!verifyInstallationClientSecret(client.secretHash, presentedSecret)) return refuse('Invalid client secret')
+  } else if (!(await verifyClientSecret(ipAddress, clientId, client.secretHash, presentedSecret))) {
     throw new ApiError(401, 'INVALID_CLIENT', 'Invalid client secret')
   }
   allowed()
@@ -382,15 +393,22 @@ export async function exchangeAuthorizationCode(
   }
 
   if (!authCode.client.active) throw new ApiError(400, 'INVALID_GRANT', 'Client is inactive')
+  const installationClient = isInstallationBrowserClient(authCode.clientId)
+  if (installationClient && !authCode.browserSessionId) {
+    throw new ApiError(400, 'INVALID_GRANT', 'Agent server authorization requires a browser session')
+  }
+  let browserSessionExpiry: Date | undefined
   if (authCode.browserSessionId) {
     const active = await prisma.session.findFirst({where:{id:authCode.browserSessionId,userId:authCode.userId,revokedAt:null,expiresAt:{gt:new Date()}}})
     if (!active) throw new ApiError(400, 'INVALID_GRANT', 'Browser session is inactive')
+    if (installationClient) browserSessionExpiry = active.expiresAt
   }
 
   // Validate user is still active
   if (!authCode.user.active) {
     throw new ApiError(400, 'INVALID_GRANT', 'User account is inactive')
   }
+  if (installationClient) await installationBrowserAccess(authCode.userId, authCode.clientId)
 
   // The session is known before the code is consumed, so the consumption records it in the same
   // write and a replay can always find what to revoke.
@@ -406,7 +424,7 @@ export async function exchangeAuthorizationCode(
   }
 
   // Issue tokens
-  const { roles, permissions } = await userTokenGrants(authCode.userId)
+  const { roles, permissions } = installationClient ? { roles: [], permissions: [] } : await userTokenGrants(authCode.userId)
   const tokenPair = await issueTokenPair(
     authCode.userId,
     authCode.user.email,
@@ -417,7 +435,7 @@ export async function exchangeAuthorizationCode(
     ipAddress,
     authCode.clientId,
     undefined,
-    undefined,
+    browserSessionExpiry,
     authCode.scope ?? undefined,
   )
 
@@ -532,8 +550,16 @@ export async function exchangeClientCredentials(
     throw new ApiError(400, 'INVALID_TARGET', message)
   }
 
+  const installationId = client.installationId ?? undefined
+  if (installationId) {
+    const grant = policyRegistry.machineGrants(clientId).find((entry) => entry.audience === resolved.policy?.audience && entry.installationId === installationId)
+    const installation = await prisma.linkedInstallation.findUnique({ where: { id: installationId }, select: { status: true } })
+    if (!grant || resolved.source !== 'database' || installation?.status !== 'active')
+      throw new ApiError(400, 'INVALID_TARGET', 'No active Agent server grant for this client and audience')
+  }
+
   const { issueClientCredentialsToken, lifetimeForClientCredentials, permissionsForClientCredentials } = await import('./token-service.js')
-  const accessToken = await issueClientCredentialsToken(clientId, client.name, scope, requestedAudience)
+  const accessToken = await issueClientCredentialsToken(clientId, client.name, scope, requestedAudience, installationId)
   // The response names the scope that was granted: the requested permissions this client may hold.
   const granted = permissionsForClientCredentials(clientId, scope, requestedAudience).join(' ')
 
@@ -551,7 +577,7 @@ export async function exchangeClientCredentials(
 
   return {
     accessToken,
-    expiresIn: lifetimeForClientCredentials(clientId, requestedAudience),
+    expiresIn: Math.min(lifetimeForClientCredentials(clientId, requestedAudience), installationId ? 900 : Infinity),
     tokenType: 'Bearer',
     ...(granted ? { scope: granted } : {}),
   }

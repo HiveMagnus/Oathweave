@@ -1,0 +1,175 @@
+import { createHash, randomBytes } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  createInstallationDirectory, createLinkJoinRequest, generateLinkKey,
+  linkKeyFingerprint, linkRequestBodySha256, parseLinkJoinToken, signLinkProof, signLinkRequest, validateLinkDocument,
+} from '@hivemagnus/hive-common/link'
+import { decodeJwt } from 'jose'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+
+vi.mock('ioredis', async () => (await import('../test-support/fake-redis.js')).ioredisModule)
+vi.mock('../queue/audit-queue.js', async () => (await import('../test-support/fake-redis.js')).auditQueueModule)
+
+const { startRealApp } = await import('../test-support/real-app.js')
+const origin = 'https://ops.example.com'
+const api = origin + '/api/oathweave'
+const caSha256 = 'a'.repeat(64)
+const app = await startRealApp({
+  IAM_PUBLIC_URL: api, IAM_BROWSER_ISSUER: api, IAM_BROWSER_API_BASE_URL: api,
+  IAM_BROWSER_AUTHORIZATION_URL: origin + '/auth/authorize', IAM_LINK_CA_SHA256: caSha256,
+})
+const { resolveInstallationAccess } = await import('../services/installation-access.js')
+const base = '/api/v1/installations'
+const operatorPermissions = ['iam:clients:read', 'iam:clients:write', 'iam:roles:read', 'iam:roles:write', 'iam:users:read', 'memories:read']
+let operatorToken: string
+let ca: string
+
+beforeAll(async () => {
+  await app.createUser({ username: 'link-operator', password: 'join-operator-fixture', roles: [{ name: 'LINK_OPERATOR', permissions: operatorPermissions }] })
+  operatorToken = (await app.login('link-operator', 'join-operator-fixture')).accessToken
+  const certificate = join(app.directory, 'fixture-ca.pem')
+  execFileSync('openssl', ['req', '-x509', '-nodes', '-newkey', 'ed25519', '-days', '1',
+    '-subj', '/CN=fixture.example.com', '-keyout', join(app.directory, 'fixture-ca.key'), '-out', certificate], { stdio: 'ignore' })
+  ca = readFileSync(certificate, 'utf8')
+})
+afterAll(async () => {
+  await app.prisma.$disconnect()
+  rmSync(app.directory, { recursive: true, force: true })
+})
+
+const operator = (path: string, method: string, body?: unknown) => app.request(base + path, {
+  method, headers: { authorization: `Bearer ${operatorToken}`, 'content-type': 'application/json' },
+  ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+})
+const agentSecret = () => randomBytes(32).toString('base64url')
+const hash = (secret: string) => createHash('sha256').update(secret).digest('hex')
+
+async function requestJoin(id: string) {
+  const key = generateLinkKey()
+  const secret = agentSecret()
+  const issuance = await operator('/join-tokens', 'POST')
+  expect(issuance.status).toBe(201)
+  const { token } = await issuance.json() as { token: string }
+  expect(parseLinkJoinToken(token)).toMatchObject({ ok: true, value: { origin, caSha256 } })
+  const joinRequest = createLinkJoinRequest(key.privateKey, {
+    token, origin: `https://${id}.example.com`, serverId: id, products: ['hivemem'], ca,
+    clientSecretHashes: { hivemem: hash(secret) },
+  })
+  const joined = await app.request(base + '/join', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(joinRequest),
+  })
+  expect(joined.status, await joined.clone().text()).toBe(202)
+  const response: unknown = await joined.json()
+  expect(response).toMatchObject({ id, status: 'pending' })
+  expect(JSON.stringify(response)).not.toContain(hash(secret))
+  expect(JSON.stringify(response)).not.toContain(token)
+  return { key, secret, approve: () => operator(`/${id}/approve`, 'POST', { keyFingerprint: linkKeyFingerprint(key.keyId) }) }
+}
+
+function signed(id: string, key: ReturnType<typeof generateLinkKey>, path: string, method: string, body?: unknown) {
+  const serialized = body === undefined ? undefined : JSON.stringify(body)
+  const headers = signLinkRequest(key.privateKey, {
+    serverId: id, audience: origin, pathWithQuery: '/installations' + path, method,
+    ...(serialized === undefined ? {} : { body: serialized }),
+  })
+  return () => app.request(base + path, { method, headers, ...(serialized === undefined ? {} : { body: serialized }) })
+}
+
+function productToken(clientId: string, secret: string, audience?: string) {
+  return app.request('/api/v1/oauth/token', {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: clientId, client_secret: secret, grant_type: 'client_credentials', ...(audience ? { audience } : {}) }),
+  })
+}
+
+it('joins, approves, and keeps link credentials scoped through rotation and revocation', async () => {
+  const id = 'agents-flow'
+  expect((await app.request(base + '/join-tokens', { method: 'POST' })).status).toBe(401)
+  const { key, secret, approve } = await requestJoin(id)
+  const clientId = `${id}_hivemem`
+  expect((await signed(id, key, '/self', 'GET')()).status).toBe(401)
+  expect(await app.prisma.client.findUnique({ where: { id: clientId } })).toBeNull()
+  expect((await operator(`/${id}/approve`, 'POST', { keyFingerprint: '0'.repeat(64) })).status).toBe(409)
+  expect((await approve()).status).toBe(200)
+  const browser = await app.prisma.client.findUniqueOrThrow({ where: { id: `hivexui-agents--${id}` } })
+  expect(browser).toMatchObject({ installationId: id, clientType: 'public', secretHash: null })
+  expect(JSON.parse(browser.redirectUris)).toEqual([`https://${id}.example.com/auth/callback`])
+
+  const getLink = signed(id, key, '/self', 'GET')
+  const document = await getLink()
+  expect(document.status).toBe(200)
+  expect(validateLinkDocument(await document.json(), { strict: true })).toMatchObject({
+    ok: true, value: { serverId: id, issuer: api, audiences: { hivemem: `hivemem@${id}` }, clientIds: { hivemem: clientId, browser: `hivexui-agents--${id}` } },
+  })
+  expect((await getLink()).status).toBe(401)
+
+  const director = createInstallationDirectory({
+    baseUrl: api, token: operatorToken,
+    fetch: async (input, init) => {
+      const url = new URL(String(input))
+      return app.request('/api/v1' + url.pathname.slice('/api/oathweave'.length) + url.search, init)
+    },
+  })
+  expect(await director.list({ status: 'active' })).toContainEqual(expect.objectContaining({ id, status: 'active', ca }))
+
+  const minted = await productToken(clientId, secret, `hivemem@${id}`)
+  expect(minted.status, await minted.clone().text()).toBe(200)
+  const productBearer = (await minted.json() as { access_token: string }).access_token
+  expect(decodeJwt(productBearer)).toMatchObject({
+    hive_installation: id, aud: `hivemem@${id}`, permissions: [], iss: api,
+  })
+  expect((await app.request('/api/v1/clients', { headers: { authorization: `Bearer ${productBearer}` } })).status).toBe(401)
+  expect((await productToken(clientId, hash(secret))).status).toBe(401)
+  expect((await productToken(clientId, secret, 'hivemem@another-server')).status).toBe(400)
+  expect((await productToken(clientId, secret, 'hive-registry')).status).toBe(400)
+  const registry = await signed(id, key, '/self/registry-token', 'POST')()
+  expect(registry.status).toBe(200)
+  const claims = decodeJwt((await registry.json() as { access_token: string }).access_token)
+  expect(claims).toMatchObject({ hive_installation: id, aud: 'hive-registry', permissions: ['registry:installation:write'] })
+  expect(claims.exp! - claims.iat!).toBeLessThanOrEqual(900)
+
+  const replacement = agentSecret()
+  expect((await signed(id, key, '/self/rotate-secret', 'POST', { product: 'hivemem', sha256: hash(replacement) })()).status).toBe(204)
+  expect((await productToken(clientId, secret)).status).toBe(401)
+  expect((await productToken(clientId, replacement)).status).toBe(200)
+  const newKey = generateLinkKey()
+  const body = { publicKey: newKey.publicKey }
+  const proof = signLinkProof(newKey.privateKey, {
+    purpose: 'rotate', serverId: id, origin: `https://${id}.example.com`, requestSha256: linkRequestBodySha256(body),
+  })
+  expect((await signed(id, key, '/self/rotate-key', 'POST', { ...body, proof })()).status).toBe(200)
+  expect((await signed(id, key, '/self', 'GET')()).status).toBe(401)
+  expect((await signed(id, newKey, '/self', 'GET')()).status).toBe(200)
+
+  expect((await operator(`/${id}/suspend`, 'POST')).status).toBe(200)
+  expect((await productToken(clientId, replacement)).status).toBe(401)
+  expect((await signed(id, newKey, '/self/registry-token', 'POST')()).status).toBe(401)
+  expect((await operator(`/${id}/resume`, 'POST')).status).toBe(200)
+  expect((await productToken(clientId, replacement)).status).toBe(200)
+  expect((await operator(`/${id}/revoke`, 'POST')).status).toBe(200)
+  const retired = await app.prisma.client.findUniqueOrThrow({ where: { id: clientId } })
+  expect(retired).toMatchObject({ active: false, secretHash: null })
+  expect((await productToken(clientId, replacement)).status).toBe(401)
+  expect((await signed(id, newKey, '/self', 'GET')()).status).toBe(401)
+  expect(await director.list({ status: 'active' })).not.toContainEqual(expect.objectContaining({ id }))
+})
+
+it('assigns and withdraws roles for only the selected installation', async () => {
+  const id = 'agents-roles'
+  const { approve } = await requestJoin(id)
+  expect((await approve()).status).toBe(200)
+  const { id: userId } = await app.createUser({ username: 'linked-user', password: 'join-user-fixture', roles: [{ name: 'TENANT_READER', permissions: ['memories:read', 'iam:users:read'] }] })
+  const role = await app.prisma.role.create({ data: { name: 'AGENTS_READER', label: 'Agents reader', permissions: '["memories:read","iam:roles:write"]' } })
+  expect(await resolveInstallationAccess(userId, id)).toBeNull()
+  const beyond = await app.prisma.role.create({ data: { name: 'AGENTS_KEY_ADMIN', label: 'Agents key administrator', permissions: '["router:keys:write"]' } })
+  expect((await operator(`/${id}/roles`, 'PUT', { userId, roleId: beyond.id })).status).toBe(403)
+  expect((await operator(`/${id}/roles`, 'PUT', { userId, roleId: role.id })).status).toBe(204)
+  expect(await resolveInstallationAccess(userId, id)).toEqual({ roles: ['AGENTS_READER'], permissions: ['memories:read'] })
+  expect(await resolveInstallationAccess(userId, 'unknown-server')).toBeNull()
+  expect((await operator(`/${id}/roles/${userId}/${role.id}`, 'DELETE')).status).toBe(204)
+  expect(await resolveInstallationAccess(userId, id)).toBeNull()
+  expect((await operator(`/${id}/access-mode`, 'PUT', { accessMode: 'tenant-wide' })).status).toBe(204)
+  expect(await resolveInstallationAccess(userId, id)).toEqual({ roles: ['TENANT_READER'], permissions: ['memories:read'] })
+})

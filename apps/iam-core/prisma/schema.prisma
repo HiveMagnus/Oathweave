@@ -23,13 +23,16 @@ model Client {
   redirectUris String  @default("[]")  // JSON array of allowed redirect URIs
   grantTypes   String  @default("[\"authorization_code\",\"refresh_token\"]")
   firstParty   Boolean @default(false) // Skip consent screen for first-party apps
+  installationId String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   serviceAccounts    ServiceAccount[]
   auditEvents        AuditEvent[]
   authorizationCodes AuthorizationCode[]
+  linkedInstallation LinkedInstallation? @relation(fields: [installationId], references: [id], onDelete: Restrict)
 
+  @@index([installationId])
   @@map("clients")
 }
 
@@ -67,6 +70,7 @@ model User {
   authorizationCodes  AuthorizationCode[]
   webauthnCredentials WebAuthnCredential[]
   trustedDevices      TrustedDevice[]
+  installationRoles   InstallationRoleAssignment[]
 
   @@index([email])
   @@index([username])
@@ -88,6 +92,7 @@ model Role {
   users           UserRoleAssignment[]
   serviceAccounts ServiceAccountRoleAssignment[]
   groupAssignments GroupRoleAssignment[]
+  installations    InstallationRoleAssignment[]
 
   @@map("roles")
 }
@@ -607,4 +612,82 @@ model TokenExchangePolicy {
   @@unique([clientId, audience])
   @@index([installationId])
   @@map("token_exchange_policies")
+}
+
+// ─── Suite Agent server links ───────────────────────────────────────────────
+
+model LinkedInstallation {
+  id                 String   @id // Tombstones preserve the installation ID after departure or revocation.
+  origin             String
+  ca                 String   // Public PEM CA bundle of the Agent server.
+  status             String   @default("pending") // pending | active | suspended | revoked | left
+  accessMode         String   @default("explicit") // explicit | tenant-wide
+  products           String   // JSON array of product IDs.
+  clientSecretHashes String   // JSON map of product ID to lowercase SHA-256.
+  linkProtocol       Int
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  keys            InstallationKey[]
+  clients         Client[]
+  roleAssignments InstallationRoleAssignment[]
+
+  @@index([status, id])
+  @@map("linked_installations")
+}
+
+model InstallationKey {
+  id             String    @id // SHA-256 of the Ed25519 public key, reserved after retirement.
+  installationId String
+  publicKey      String
+  createdAt      DateTime  @default(now())
+  retiredAt      DateTime?
+
+  installation LinkedInstallation    @relation(fields: [installationId], references: [id], onDelete: Restrict)
+  nonces       InstallationLinkNonce[]
+
+  @@index([installationId])
+  @@map("installation_keys")
+}
+
+model InstallationJoinToken {
+  tokenSha256 String    @id
+  opsOrigin   String
+  opsCaSha256 String
+  issuedBy    String?
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime
+  consumedAt  DateTime?
+
+  @@index([expiresAt])
+  @@map("installation_join_tokens")
+}
+
+model InstallationLinkNonce {
+  keyId     String
+  nonce     String
+  expiresAt DateTime
+
+  key InstallationKey @relation(fields: [keyId], references: [id], onDelete: Cascade)
+
+  @@id([keyId, nonce])
+  @@index([keyId, expiresAt])
+  @@map("installation_link_nonces")
+}
+
+model InstallationRoleAssignment {
+  installationId String
+  userId         String
+  roleId         String
+  grantedAt      DateTime @default(now())
+  grantedBy      String?
+
+  installation LinkedInstallation @relation(fields: [installationId], references: [id], onDelete: Restrict)
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role         Role               @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([installationId, userId, roleId])
+  @@index([userId])
+  @@index([roleId])
+  @@map("installation_role_assignments")
 }
