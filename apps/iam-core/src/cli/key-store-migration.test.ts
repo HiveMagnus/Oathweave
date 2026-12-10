@@ -18,9 +18,13 @@ describe('key store migration', () => {
     const directory = mkdtempSync(join(tmpdir(), 'oathweave-key-store-migration-'))
     const earlier = join(directory, 'earlier')
     mkdirSync(earlier)
+    const through = join(directory, 'through')
+    mkdirSync(through)
     const names = readLocalMigrations(MIGRATIONS_DIR).map((migration) => migration.name)
-    expect(names.at(-1)).toBe(MIGRATION)
-    for (const name of names.slice(0, -1)) cpSync(join(MIGRATIONS_DIR, name), join(earlier, name), { recursive: true })
+    const position = names.indexOf(MIGRATION)
+    expect(position).toBeGreaterThan(0)
+    for (const name of names.slice(0, position)) cpSync(join(MIGRATIONS_DIR, name), join(earlier, name), { recursive: true })
+    for (const name of names.slice(0, position + 1)) cpSync(join(MIGRATIONS_DIR, name), join(through, name), { recursive: true })
     const path = join(directory, 'iam.db')
     await applyMigrations(path, earlier)
 
@@ -36,7 +40,7 @@ describe('key store migration', () => {
     insert.run('r7', 'BROKEN', 'Broken', 1, 'not json')
     before.close()
 
-    const result = await applyMigrations(path, MIGRATIONS_DIR)
+    const result = await applyMigrations(path, through)
     expect(result.appliedNow).toEqual([MIGRATION])
     const after = new Database(path, { readonly: true })
     try {

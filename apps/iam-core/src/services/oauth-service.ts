@@ -483,6 +483,11 @@ export async function exchangeClientCredentials(
   clientId: string,
   scope?: string,
   ipAddress?: string,
+  /**
+   * The `audience` form field: one of the audiences the client is granted (policy-registry.ts).
+   * Undefined is the client's own audience, as before the field was honoured.
+   */
+  audience?: string,
 ): Promise<{
   accessToken: string
   expiresIn: number
@@ -503,10 +508,34 @@ export async function exchangeClientCredentials(
     throw new ApiError(400, 'UNAUTHORIZED_CLIENT', 'Client is not authorized for client_credentials grant')
   }
 
+  // An empty field is no field (RFC 6749 §3.2: parameters sent without a value are omitted).
+  // A client with no audience to choose from (no environment audience, no stored grant) has the
+  // field ignored, as it always was.
+  const { policyRegistry } = await import('./policy-registry.js')
+  const requestedAudience = audience === '' || policyRegistry.machineAudiences(clientId).length === 0 ? undefined : audience
+  const resolved = policyRegistry.machineClientPolicy(clientId, requestedAudience)
+  if (!resolved.ok) {
+    const message = resolved.reason === 'audience_required'
+      ? 'audience is required: this client is granted several audiences'
+      : 'This client has no grant for that audience'
+    await logAuditEvent({
+      eventType: 'oauth.client_credentials_refused',
+      category: 'AUTHENTICATION',
+      actorId: clientId,
+      actorType: 'SERVICE_ACCOUNT',
+      ipAddress,
+      action: 'oauth_client_credentials',
+      outcome: 'DENIED',
+      detail: { clientId, reason: message, ...(requestedAudience !== undefined ? { audience: requestedAudience.slice(0, 200) } : {}) },
+      source: 'iam-api',
+    })
+    throw new ApiError(400, 'INVALID_TARGET', message)
+  }
+
   const { issueClientCredentialsToken, lifetimeForClientCredentials, permissionsForClientCredentials } = await import('./token-service.js')
-  const accessToken = await issueClientCredentialsToken(clientId, client.name, scope)
+  const accessToken = await issueClientCredentialsToken(clientId, client.name, scope, requestedAudience)
   // The response names the scope that was granted: the requested permissions this client may hold.
-  const granted = permissionsForClientCredentials(clientId, scope).join(' ')
+  const granted = permissionsForClientCredentials(clientId, scope, requestedAudience).join(' ')
 
   await logAuditEvent({
     eventType: 'oauth.client_credentials',
@@ -516,13 +545,13 @@ export async function exchangeClientCredentials(
     ipAddress,
     action: 'oauth_client_credentials',
     outcome: 'SUCCESS',
-    detail: { clientId, scope },
+    detail: { clientId, scope, ...(requestedAudience !== undefined ? { audience: requestedAudience } : {}) },
     source: 'iam-api',
   })
 
   return {
     accessToken,
-    expiresIn: lifetimeForClientCredentials(clientId),
+    expiresIn: lifetimeForClientCredentials(clientId, requestedAudience),
     tokenType: 'Bearer',
     ...(granted ? { scope: granted } : {}),
   }

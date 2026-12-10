@@ -61,7 +61,7 @@ import {
   recoveryOutbox,
   deliverPasswordRecovery,
 } from '../services/recovery-delivery.js'
-import { browserClientPolicies } from '../services/browser-policies.js'
+import { policyRegistry } from '../services/policy-registry.js'
 import { browserAuthorization } from '../middleware/browser-session.js'
 import { StepUpSchema } from '../schemas/auth.js'
 import {
@@ -504,7 +504,7 @@ authRouter.get('/me', authMiddleware, async (c) => {
     },
   })
   if (!user) throw new ApiError(404, 'NOT_FOUND', 'User not found')
-  if (principal.clientId && browserClientPolicies[principal.clientId])
+  if (policyRegistry.isBrowserClient(principal.clientId))
     return c.json({
       user: {
         id: user.id,

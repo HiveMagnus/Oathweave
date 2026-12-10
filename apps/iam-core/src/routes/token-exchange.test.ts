@@ -244,3 +244,115 @@ describe('token exchange: audit and verification', () => {
     }
   })
 })
+
+describe('token exchange: stored policies', () => {
+  const relay = (subjectToken: string, extra: Record<string, string> = {}) => exchange(subjectToken, { subject_token_type: REFRESH, ...extra }, 'relay')
+
+  it('adds audiences to a client without a restart and leaves its configured ones as they were', async () => {
+    const store = await import('../services/policy-store.js')
+    const subject = await issuedToGateway(person.accessToken)
+    expect(await errorOf(await exchange(subject, { audience: 'memory@alpha' }))).toMatchObject({ error: 'invalid_target' })
+
+    await store.grantTokenExchangeAudience({ clientId: 'gateway', audience: 'memory@alpha', permissions: ['memory:read', 'memory:write'], lifetimeSeconds: 45 })
+    try {
+      const response = await exchange(subject, { audience: 'memory@alpha' })
+      expect(response.status).toBe(200)
+      const body = (await response.json()) as { access_token: string; expires_in: number; scope: string }
+      expect(body.scope).toBe('memory:read')
+      expect(body.expires_in).toBeLessThanOrEqual(45)
+      expect(decodeJwt(body.access_token)).toMatchObject({ sub: personId, aud: 'memory@alpha', iss: ISSUER, act: { sub: 'gateway' }, clientId: 'gateway', permissions: ['memory:read'], roles: [] })
+      // It is still no key to this API.
+      expect((await harness.request('/api/v1/auth/me', { headers: { authorization: `Bearer ${body.access_token}` } })).status).toBe(401)
+
+      // The configured audience is the configured one: its own lifetime, its own name.
+      const configured = (await (await exchange(subject)).json()) as { access_token: string; expires_in: number }
+      expect(decodeJwt(configured.access_token)).toMatchObject({ aud: 'memory' })
+      expect(configured.expires_in).toBeGreaterThan(45)
+      expect(await errorOf(await exchange(subject, { audience: 'memory@beta' }))).toMatchObject({ error: 'invalid_target' })
+
+      // The environment wins: a stored policy cannot redefine a configured audience, nor break the guard.
+      await expect(store.grantTokenExchangeAudience({ clientId: 'gateway', audience: 'memory', permissions: ['memory:admin'] })).rejects.toThrow(/it wins/)
+      await expect(store.grantTokenExchangeAudience({ clientId: 'alpha_edge', audience: 'oathweave', permissions: ['memory:read'], installationId: 'alpha' })).rejects.toBeInstanceOf(store.PolicyRefusedError)
+      await expect(store.grantTokenExchangeAudience({ clientId: 'alpha_edge', audience: 'memory@alpha', permissions: ['iam:users:read'], installationId: 'alpha' })).rejects.toBeInstanceOf(store.PolicyRefusedError)
+      // An installation cannot add to a client the environment configures, nor to one that is not its own.
+      await expect(store.grantTokenExchangeAudience({ clientId: 'gateway', audience: 'memory@beta', permissions: ['memory:read'], installationId: 'beta' })).rejects.toThrow(/environment policy/)
+      await expect(store.grantTokenExchangeAudience({ clientId: 'other', audience: 'memory@beta', permissions: ['memory:read'], installationId: 'beta' })).rejects.toThrow(/only its own clients/)
+      await expect(store.grantTokenExchangeAudience({ clientId: 'hive-router', audience: 'memory@alpha', permissions: ['memory:read'], installationId: 'alpha' })).rejects.toThrow(/built-in/)
+      await expect(store.revokeTokenExchangeAudience('gateway', 'memory@alpha', 'beta')).rejects.toThrow(/belongs to this server/)
+    } finally {
+      expect(await store.revokeTokenExchangeAudience('gateway', 'memory@alpha')).toBe(true)
+    }
+    expect(await errorOf(await exchange(subject, { audience: 'memory@alpha' }))).toMatchObject({ error: 'invalid_target' })
+    expect((await exchange(subject)).status).toBe(200)
+  })
+
+  it('applies a stored audience\'s own subject rules, and the client\'s to its configured audiences', async () => {
+    const store = await import('../services/policy-store.js')
+    // relay's configured policy accepts refresh tokens; this stored audience accepts access tokens only.
+    await store.grantTokenExchangeAudience({ clientId: 'relay', audience: 'memory@alpha', permissions: ['memory:read'] })
+    // gateway's configured policy accepts access tokens only; this stored audience accepts neither it nor anything but refresh tokens.
+    await store.grantTokenExchangeAudience({ clientId: 'gateway', audience: 'memory@alpha', permissions: ['memory:read'], subjectTokenTypes: ['refresh_token'] })
+    try {
+      const signedIn = await signIn(person.accessToken, 'relay', RELAY_REDIRECT)
+      expect((await errorOf(await relay(signedIn.refresh_token!, { audience: 'memory@alpha' }))).error_description).toMatch(/may not exchange a refresh_token; its policy accepts access_token/)
+      expect((await relay(signedIn.refresh_token!)).status).toBe(200)
+      const viaAccess = await exchange(signedIn.access_token, { audience: 'memory@alpha' }, 'relay')
+      expect(decodeJwt(((await viaAccess.json()) as { access_token: string }).access_token)).toMatchObject({ aud: 'memory@alpha', act: { sub: 'relay' } })
+
+      const subject = await issuedToGateway(person.accessToken)
+      expect((await errorOf(await exchange(subject, { audience: 'memory@alpha' }))).error_description).toMatch(/may not exchange a access_token; its policy accepts refresh_token/)
+      expect((await exchange(subject)).status).toBe(200)
+    } finally {
+      await store.revokeTokenExchangeAudience('relay', 'memory@alpha')
+      await store.revokeTokenExchangeAudience('gateway', 'memory@alpha')
+    }
+  })
+
+  it('never changes a person\'s token for a client when that client is granted a machine audience', async () => {
+    const store = await import('../services/policy-store.js')
+    const PARTY_REDIRECT = 'https://party.example.com/callback'
+    await harness.createClient({ id: 'alpha_party', secret: SECRET, grantTypes: ['client_credentials', 'authorization_code', 'refresh_token'], redirectUris: [PARTY_REDIRECT] })
+    const stable = (token: string) => { const { iat: _iat, exp: _exp, jti: _jti, sessionId: _session, auth_time: _auth, ...claims } = decodeJwt(token); return claims }
+    const refresh = async (refreshToken: string) => (await (await harness.request('/api/v1/oauth/token', form({ grant_type: 'refresh_token', client_id: 'alpha_party', client_secret: SECRET, refresh_token: refreshToken }))).json()) as { access_token: string }
+    const before = await signIn(person.accessToken, 'alpha_party', PARTY_REDIRECT)
+    expect(decodeJwt(before.access_token)).toMatchObject({ sub: personId, aud: 'alpha_party', iss: ISSUER, clientId: 'alpha_party' })
+
+    await store.grantMachineClientAudience({ clientId: 'alpha_party', audience: 'hive-registry', permissions: ['registry:sync:write'], installationId: 'alpha' })
+    try {
+      // The grant is for the client's own token.
+      const own = await harness.request('/api/v1/oauth/token', form({ grant_type: 'client_credentials', client_id: 'alpha_party', client_secret: SECRET, scope: 'registry:sync:write' }))
+      expect(decodeJwt(((await own.json()) as { access_token: string }).access_token)).toMatchObject({ sub: 'alpha_party', aud: 'hive-registry', actorType: 'SERVICE_ACCOUNT' })
+      // A person's token for the client is what it was: for the client alone, not the Registry.
+      const after = await signIn(person.accessToken, 'alpha_party', PARTY_REDIRECT)
+      expect(stable(after.access_token)).toEqual(stable(before.access_token))
+      expect(decodeJwt(after.access_token).aud).toBe('alpha_party')
+      expect(stable((await refresh(after.refresh_token!)).access_token)).toEqual(stable(before.access_token))
+      // And it is no subject for a client that accepts Registry tokens.
+      expect((await exchange(after.access_token)).status).toBe(400)
+    } finally {
+      await store.removeInstallationPolicies('alpha')
+    }
+  })
+
+  it('gives a client with no configured policy one, and takes it away again', async () => {
+    const store = await import('../services/policy-store.js')
+    const subject = await issuedToGateway(person.accessToken)
+    // `other` holds the token-exchange grant but no policy names it.
+    expect(await errorOf(await exchange(subject, {}, 'other'))).toMatchObject({ error: 'unauthorized_client' })
+    // The person's token is addressed to `gateway` (the audience of the client it was issued to).
+    await store.grantTokenExchangeAudience({ clientId: 'other', audience: 'archive', permissions: ['memory:read'], lifetimeSeconds: 30, subjectAudiences: ['gateway'] })
+    try {
+      const response = await exchange(subject, { audience: 'archive' }, 'other')
+      expect(response.status).toBe(200)
+      expect(decodeJwt(((await response.json()) as { access_token: string }).access_token)).toMatchObject({ sub: personId, aud: 'archive', act: { sub: 'other' }, clientId: 'other', permissions: ['memory:read'] })
+      expect(await errorOf(await exchange(subject, { audience: 'memory' }, 'other'))).toMatchObject({ error: 'invalid_target' })
+      // A stored policy is not a grant type: a client without it on its record exchanges nothing.
+      await store.grantTokenExchangeAudience({ clientId: 'agent', audience: 'archive', permissions: ['memory:read'], subjectAudiences: ['gateway'] })
+      expect(await errorOf(await exchange(subject, { audience: 'archive' }, 'agent'))).toMatchObject({ error: 'unauthorized_client' })
+    } finally {
+      await store.revokeTokenExchangeAudience('other', 'archive')
+      await store.revokeTokenExchangeAudience('agent', 'archive')
+    }
+    expect(await errorOf(await exchange(subject, { audience: 'archive' }, 'other'))).toMatchObject({ error: 'unauthorized_client' })
+  })
+})

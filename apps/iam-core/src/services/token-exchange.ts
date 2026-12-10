@@ -32,11 +32,11 @@ import { getPrivateKey, getSigningKeyId } from '../utils/keys.js'
 import { logAuditEvent } from './audit-service.js'
 import type { ActorClaim } from './actor-claim.js'
 import { parsePermissionList, userTokenGrants } from './effective-grants.js'
-import { parseTokenExchangePolicies, TOKEN_EXCHANGE_GRANT, type SubjectTokenTypeName, type TokenExchangePolicy } from './token-exchange-policy.js'
+import { TOKEN_EXCHANGE_GRANT, type SubjectTokenTypeName } from './token-exchange-policy.js'
+import { policyRegistry, type EffectiveTokenExchangePolicy, type TokenExchangeAudience } from './policy-registry.js'
+import { IAM_API_AUDIENCE } from './token-exchange-environment.js'
 import { findRefreshToken, scopeTokens, verifyAccessToken, type AccessTokenPayload } from './token-service.js'
 import { issuerForClient } from './browser-policies.js'
-import { builtinClientPolicies } from './client-policies.js'
-import { ROUTER_PROXY_CLIENT_ID } from './router-operator.js'
 import { managedClientIds } from './machine-client-secrets.js'
 
 export { TOKEN_EXCHANGE_GRANT }
@@ -59,36 +59,10 @@ const SUBJECT_TOKEN_TYPES: Readonly<Record<string, SubjectTokenTypeName>> = {
   [REFRESH_TOKEN_TYPE]: 'refresh_token',
 }
 
-/** This API as a token-exchange audience (the audience middleware/auth.ts accepts delegated tokens for). */
-export const IAM_API_AUDIENCE = 'oathweave'
+// The environment layer of the policies (the built-in policy and IAM_TOKEN_EXCHANGE_POLICIES)
+// is in token-exchange-environment.ts; the policy registry layers stored policies on top.
+export { BUILTIN_TOKEN_EXCHANGE_POLICIES, IAM_API_AUDIENCE, tokenExchangePolicies } from './token-exchange-environment.js'
 const SUPER_ADMIN_ROLE = 'SUPER_ADMIN'
-
-/**
- * Policies that need no configuration, in the shape of IAM_TOKEN_EXCHANGE_POLICIES.
- *
- * `hive-router`: a person signed in to the gateway's console with the gateway's own client; the
- * gateway trades that person's token (access or refresh, both issued to it) for a five-minute
- * token for this API. It can carry the permissions the gateway's own client token can
- * (client-policies.ts), cut to the ones the person holds, so the console reaches the same routes
- * as before and each request is authorized as the person (privilege-guard.ts). It applies to the
- * seeded client as it is: no `token-exchange` entry in the client's grant types is needed, and a
- * client an administrator turned off exchanges nothing. An IAM_TOKEN_EXCHANGE_POLICIES entry for
- * `hive-router` replaces it.
- */
-export const BUILTIN_TOKEN_EXCHANGE_POLICIES: Readonly<Record<string, TokenExchangePolicy>> = Object.freeze({
-  [ROUTER_PROXY_CLIENT_ID]: {
-    subjectAudiences: [],
-    subjectTokenTypes: ['access_token', 'refresh_token'],
-    audiences: {
-      [IAM_API_AUDIENCE]: { permissions: [...builtinClientPolicies[ROUTER_PROXY_CLIENT_ID]!.permissions], lifetimeSeconds: 300, actors: [] },
-    },
-  },
-})
-
-export const tokenExchangePolicies: Readonly<Record<string, TokenExchangePolicy>> = Object.freeze({
-  ...BUILTIN_TOKEN_EXCHANGE_POLICIES,
-  ...parseTokenExchangePolicies(process.env.IAM_TOKEN_EXCHANGE_POLICIES),
-})
 
 /**
  * The clients IAM_MACHINE_CLIENT_SECRETS names. The installation's configuration owns them, so a
@@ -97,13 +71,8 @@ export const tokenExchangePolicies: Readonly<Record<string, TokenExchangePolicy>
  */
 export const managedExchangeClients: ReadonlySet<string> = managedClientIds(process.env)
 
-/** True while `clientId` runs on its built-in policy (none configured in its place). */
-function usesBuiltinPolicy(clientId: string): boolean {
-  return Object.hasOwn(BUILTIN_TOKEN_EXCHANGE_POLICIES, clientId) && tokenExchangePolicies[clientId] === BUILTIN_TOKEN_EXCHANGE_POLICIES[clientId]
-}
-
 export function tokenExchangeEnabled(): boolean {
-  return Object.keys(tokenExchangePolicies).length > 0
+  return policyRegistry.tokenExchangeEnabled()
 }
 
 export interface TokenExchangeRequest {
@@ -254,8 +223,8 @@ export async function delegate(request: DelegationRequest): Promise<Delegation> 
   return { accessToken, expiresIn: expiresAt - now, permissions: granted }
 }
 
-/** A target from IAM_TOKEN_EXCHANGE_POLICIES. A person holding `*` holds every permission. */
-function configuredTarget(audience: string, entry: TokenExchangePolicy['audiences'][string]): DelegationTarget {
+/** A target from a configured or stored policy. A person holding `*` holds every permission. */
+function configuredTarget(audience: string, entry: TokenExchangeAudience): DelegationTarget {
   return {
     audience,
     lifetimeSeconds: entry.lifetimeSeconds,
@@ -270,7 +239,7 @@ function configuredTarget(audience: string, entry: TokenExchangePolicy['audience
  * lists, because the privilege guard already lets a SUPER_ADMIN grant themselves any permission;
  * the seeded SUPER_ADMIN role does not list them all (group and password-policy management).
  */
-function builtinTarget(audience: string, entry: TokenExchangePolicy['audiences'][string]): DelegationTarget {
+function builtinTarget(audience: string, entry: TokenExchangeAudience): DelegationTarget {
   const configured = configuredTarget(audience, entry)
   return { ...configured, covered: (permission, held, roles) => roles.has(SUPER_ADMIN_ROLE) || configured.covered(permission, held, roles) }
 }
@@ -283,12 +252,25 @@ interface Caller {
   authenticated: boolean
 }
 
+/**
+ * Which subject tokens a request may present: the lists of the audience it names when that is a
+ * stored policy (each carries its own), else the lists of the client's policy.
+ */
+interface SubjectRules {
+  readonly subjectAudiences: readonly string[]
+  readonly subjectTokenTypes: readonly SubjectTokenTypeName[]
+}
+
+function subjectRules(policy: EffectiveTokenExchangePolicy, entry: TokenExchangeAudience | undefined): SubjectRules {
+  return entry?.subject ? { subjectAudiences: entry.subject.audiences, subjectTokenTypes: entry.subject.tokenTypes } : policy
+}
+
 /** A presented token addressed to the caller: issued to it, or for one of its subject audiences. */
-function addressedTo(token: AccessTokenPayload, caller: string, policy: TokenExchangePolicy): boolean {
+function addressedTo(token: AccessTokenPayload, caller: string, policy: SubjectRules): boolean {
   return token.clientId === caller || audiences(token.aud).some((aud) => policy.subjectAudiences.includes(aud))
 }
 
-async function accessTokenSubject(raw: string, caller: string, policy: TokenExchangePolicy): Promise<DelegationSubject> {
+async function accessTokenSubject(raw: string, caller: string, policy: SubjectRules): Promise<DelegationSubject> {
   let subject: AccessTokenPayload
   try {
     subject = await verifyAccessToken(raw)
@@ -344,8 +326,8 @@ async function refreshTokenSubject(raw: string, caller: string): Promise<Delegat
  */
 async function resolveActor(
   caller: string,
-  policy: TokenExchangePolicy,
-  entry: TokenExchangePolicy['audiences'][string],
+  policy: SubjectRules,
+  entry: TokenExchangeAudience,
   request: TokenExchangeRequest,
 ): Promise<{ act: ActorClaim; notAfter?: number | undefined }> {
   if (request.actorToken === undefined) {
@@ -373,11 +355,11 @@ async function resolveActor(
 
 async function exchange(client: Caller, request: TokenExchangeRequest, ipAddress: string): Promise<TokenExchangeResult> {
   const record = await prisma.client.findUnique({ where: { id: client.clientId }, select: { grantTypes: true } })
-  const policy = Object.hasOwn(tokenExchangePolicies, client.clientId) ? tokenExchangePolicies[client.clientId] : undefined
+  const policy = policyRegistry.tokenExchangePolicy(client.clientId)
   // The policy entry is the whole authorization for a client the server itself seeds (a built-in
   // policy, whose stored grant types predate it) or the installation's configuration manages.
   // Any other client was registered by somebody and needs the grant on its own record too.
-  const builtin = usesBuiltinPolicy(client.clientId)
+  const builtin = policy?.builtin ?? false
   const configurationOwned = builtin || managedExchangeClients.has(client.clientId)
   if (!record || !policy || !(configurationOwned || parsePermissionList(record.grantTypes).includes(TOKEN_EXCHANGE_GRANT)))
     throw new ApiError(400, 'UNAUTHORIZED_CLIENT', 'Client is not authorized for token exchange')
@@ -389,8 +371,10 @@ async function exchange(client: Caller, request: TokenExchangeRequest, ipAddress
   const subjectType = request.subjectTokenType !== undefined && Object.hasOwn(SUBJECT_TOKEN_TYPES, request.subjectTokenType)
     ? SUBJECT_TOKEN_TYPES[request.subjectTokenType] : undefined
   if (!subjectType) throw invalid(`subject_token_type must be ${ACCESS_TOKEN_TYPE} or ${REFRESH_TOKEN_TYPE}`)
-  if (!policy.subjectTokenTypes.includes(subjectType))
-    throw invalid(`This client may not exchange a ${subjectType}; its policy accepts ${policy.subjectTokenTypes.join(', ')}`)
+  const named = request.audience && Object.hasOwn(policy.audiences, request.audience) ? policy.audiences[request.audience] : undefined
+  const accepts = subjectRules(policy, named)
+  if (!accepts.subjectTokenTypes.includes(subjectType))
+    throw invalid(`This client may not exchange a ${subjectType}; its policy accepts ${accepts.subjectTokenTypes.join(', ')}`)
   if (request.requestedTokenType !== undefined && request.requestedTokenType !== ACCESS_TOKEN_TYPE)
     throw invalid(`Only ${ACCESS_TOKEN_TYPE} can be requested: a delegated token never comes with a refresh token`)
   if (request.resource !== undefined) throw new ApiError(400, 'INVALID_TARGET', 'Name the target with audience, not resource')
@@ -400,9 +384,9 @@ async function exchange(client: Caller, request: TokenExchangeRequest, ipAddress
   if (!entry) throw new ApiError(400, 'INVALID_TARGET', 'This client may not mint tokens for that audience')
 
   const subject = subjectType === 'access_token'
-    ? await accessTokenSubject(request.subjectToken, client.clientId, policy)
+    ? await accessTokenSubject(request.subjectToken, client.clientId, accepts)
     : await refreshTokenSubject(request.subjectToken, client.clientId)
-  const actor = await resolveActor(client.clientId, policy, entry, request)
+  const actor = await resolveActor(client.clientId, accepts, entry, request)
   const subjectEnd = subject.notAfter ?? Number.POSITIVE_INFINITY
   const actorEnd = actor.notAfter ?? Number.POSITIVE_INFINITY
   const notAfter = Math.min(subjectEnd, actorEnd)

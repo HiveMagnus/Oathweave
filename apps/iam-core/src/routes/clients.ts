@@ -11,7 +11,7 @@ import { CreateClientSchema, RotateClientSecretSchema, UpdateClientSchema } from
 import { ApiError } from '../types/index.js'
 import { assertMayManageClient, resolveActor } from '../services/privilege-guard.js'
 import { parseJsonFields, parseJsonFieldsArray } from '../utils/serialize.js'
-import { browserClientPolicies } from '../services/browser-policies.js'
+import { policyRegistry } from '../services/policy-registry.js'
 
 /** 256 bits from the CSPRNG, base64url: what a generated client secret is. */
 function generateClientSecret(): string {
@@ -48,7 +48,7 @@ clientsRouter.post('/', requirePermission('iam:clients:write'), async (c) => {
 
   // Suite public-client policy keys are stable OAuth identifiers. Allocate that
   // identifier on creation; existing/native client identities are never renamed.
-  const browserId = body.clientType === 'public' && Object.hasOwn(browserClientPolicies, body.name) ? body.name : undefined
+  const browserId = body.clientType === 'public' && policyRegistry.isBrowserClient(body.name) ? body.name : undefined
   if (browserId && await prisma.client.findUnique({ where: { id: browserId } })) {
     throw new ApiError(409, 'CONFLICT', 'Client identifier already exists')
   }

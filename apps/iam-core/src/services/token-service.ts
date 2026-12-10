@@ -1,5 +1,6 @@
-import { browserAccessLifetime, issuerForClient, browserClientPolicies, browserIssuedMachineClients, browserPermissions } from './browser-policies.js'
-import { clientCredentialsPolicy } from './client-policies.js';
+import { browserAccessLifetime, browserIssuer, issuerForClient, browserPermissions } from './browser-policies.js'
+import { clientCredentialsPolicy, type ClientCredentialsPolicy } from './client-policies.js'
+import { policyRegistry } from './policy-registry.js'
 import { createLocalJWKSet, SignJWT, jwtVerify, type JWTPayload } from 'jose'
 import { nanoid } from 'nanoid'
 import { createHash } from 'node:crypto'
@@ -35,19 +36,38 @@ export interface AccessTokenPayload extends JWTPayload {
 
 const hashToken = sha256Hex
 
-/** Every permission a client_credentials token for this client could ever carry. */
-export function clientCredentialsPermissionCeiling(clientId: string): string[] {
-  return [...(clientCredentialsPolicy(clientId)?.permissions ?? [])]
+/**
+ * The client_credentials policy of a client from the policy registry (policy-registry.ts). With
+ * no `audience` it is the client's own policy, as before: its environment policy, or its only
+ * stored grant. With one it is the policy granting exactly that audience; a client that has no
+ * such grant is refused (RFC 8707 `invalid_target`).
+ */
+function machinePolicy(clientId: string, audience?: string): ClientCredentialsPolicy | undefined {
+  if (audience === undefined) return policyRegistry.defaultMachineClientPolicy(clientId)
+  const resolved = policyRegistry.machineClientPolicy(clientId, audience)
+  if (!resolved.ok) throw new ApiError(400, 'INVALID_TARGET', 'This client has no grant for that audience')
+  return resolved.policy
 }
 
-export function permissionsForClientCredentials(clientId: string, scope?: string): string[] {
+/** Every permission a client_credentials token for this client could ever carry, for any audience. */
+export function clientCredentialsPermissionCeiling(clientId: string): string[] {
+  return policyRegistry.machinePermissionCeiling(clientId)
+}
+
+export function permissionsForClientCredentials(clientId: string, scope?: string, audience?: string): string[] {
   if (!scope) return []
-  const ceiling = new Set(clientCredentialsPolicy(clientId)?.permissions ?? [])
+  const ceiling = new Set(machinePolicy(clientId, audience)?.permissions ?? [])
   return scope.split(/\s+/).map((entry) => entry.trim()).filter((permission) => permission && ceiling.has(permission))
 }
 
+/**
+ * The audience a client's policy names: its browser policy's, else its environment machine
+ * policy's. Stored audience grants are left out on purpose: they are for the client's own
+ * client_credentials tokens, and a person's token for that client must not gain their audience.
+ */
 export function audienceForClient(clientId?: string): string | undefined {
-  if (clientId && browserClientPolicies[clientId]) return browserClientPolicies[clientId]!.audience
+  const browser = clientId ? policyRegistry.browserPolicy(clientId) : undefined
+  if (browser) return browser.audience
   return clientId ? clientCredentialsPolicy(clientId)?.audience : undefined
 }
 
@@ -63,24 +83,40 @@ export function userAudienceForClient(clientId?: string): string | undefined {
   return audienceForClient(clientId) ?? clientId
 }
 
-/** Native unless the client's machine policy selects the browser issuer. */
+/** Native unless the client's machine policy (environment, else its stored grants) selects the browser issuer. */
 export function issuerForClientCredentials(clientId: string): string {
-  return clientCredentialsPolicy(clientId)?.issuer === 'browser' ? issuerForClient(clientId, env.JWT_ISSUER) : env.JWT_ISSUER
+  return policyRegistry.machineIssuer(clientId) === 'browser' ? browserIssuer(env.JWT_ISSUER) : env.JWT_ISSUER
 }
 
-export function lifetimeForClientCredentials(clientId: string): number {
-  return Math.min(env.JWT_ACCESS_TTL, clientCredentialsPolicy(clientId)?.lifetimeSeconds ?? env.JWT_ACCESS_TTL)
+/**
+ * The `iss` a presented access token must carry. A token is checked against its client's issuer
+ * (environment layer). Only a client's own client_credentials token, when stored grants decide
+ * that client's issuer, is checked against those grants.
+ */
+function expectedIssuer(access: AccessTokenPayload, payload: JWTPayload): string {
+  const own = access.clientId !== undefined && access.actorType === 'SERVICE_ACCOUNT' && access.sub === access.clientId && access.sessionId === undefined && payload['act'] === undefined
+  if (own && policyRegistry.storedMachineIssuer(access.clientId!) !== undefined) return issuerForClientCredentials(access.clientId!)
+  return issuerForClient(access.clientId, env.JWT_ISSUER)
+}
+
+export function lifetimeForClientCredentials(clientId: string, audience?: string): number {
+  return Math.min(env.JWT_ACCESS_TTL, machinePolicy(clientId, audience)?.lifetimeSeconds ?? env.JWT_ACCESS_TTL)
 }
 
 export function clientCredentialsTokenProfile(
   clientId: string,
   clientName: string,
   scope?: string,
+  /** The `audience` the client asked for; its own audience when undefined. */
+  requestedAudience?: string,
 ): {
   claims: JWTPayload & { roles: string[]; permissions: string[] }
   audience?: string
 } {
-  const audience = audienceForClient(clientId)
+  // Without an audience, or when the client has none to choose from (the field is then ignored,
+  // as it always was), the token carries the client's own audience.
+  const named = requestedAudience !== undefined && policyRegistry.machineAudiences(clientId).length > 0
+  const audience = named ? machinePolicy(clientId, requestedAudience)?.audience : policyRegistry.browserPolicy(clientId)?.audience ?? machinePolicy(clientId)?.audience
   return {
     claims: {
       actorType: 'SERVICE_ACCOUNT',
@@ -89,7 +125,7 @@ export function clientCredentialsTokenProfile(
       token_type: 'access',
       scope,
       roles: [],
-      permissions: permissionsForClientCredentials(clientId, scope),
+      permissions: permissionsForClientCredentials(clientId, scope, requestedAudience),
     },
     ...(audience !== undefined ? { audience } : {}),
   }
@@ -134,7 +170,7 @@ async function prepareTokenPair(
   const now = Math.floor(Date.now() / 1000)
 
   const accessLifetime = browserAccessLifetime(clientId, env.JWT_ACCESS_TTL)
-  const browserSession = clientId && browserClientPolicies[clientId]
+  const browserSession = clientId && policyRegistry.browserPolicy(clientId)
     ? await database.session.findUnique({where:{id:sessionId},select:{createdAt:true,stepUpVerifiedAt:true}}) : null
   const authTime = browserSession ? Math.floor((browserSession.stepUpVerifiedAt ?? browserSession.createdAt).getTime()/1000) : undefined
   const audience = userAudienceForClient(clientId)
@@ -211,11 +247,13 @@ export async function issueClientCredentialsToken(
   clientId: string,
   clientName: string,
   scope?: string,
+  /** The `audience` the client asked for (one of its grants); its own audience when undefined. */
+  audience?: string,
 ): Promise<string> {
   const privateKey = await getPrivateKey()
   const signingKeyId = await getSigningKeyId()
   const now = Math.floor(Date.now() / 1000)
-  const profile = clientCredentialsTokenProfile(clientId, clientName, scope)
+  const profile = clientCredentialsTokenProfile(clientId, clientName, scope, audience)
 
   return signAccessToken({
     ...profile.claims,
@@ -223,7 +261,7 @@ export async function issueClientCredentialsToken(
     iss: issuerForClientCredentials(clientId),
     ...(profile.audience ? { aud: profile.audience } : {}),
     iat: now,
-    exp: now + lifetimeForClientCredentials(clientId),
+    exp: now + lifetimeForClientCredentials(clientId, audience),
     jti: nanoid(),
   }, privateKey, signingKeyId)
 }
@@ -295,7 +333,7 @@ export async function verifyAccessToken(token: string): Promise<AccessTokenPaylo
     const verified = await jwtVerify(token, verificationKeys, {
       algorithms: ['RS256'],
       crit: accessTokenCriticalHeaders,
-      issuer: [...new Set([env.JWT_ISSUER, ...[...Object.keys(browserClientPolicies), ...browserIssuedMachineClients()].map(id=>issuerForClient(id,env.JWT_ISSUER)), ...((process.env.IAM_ENROLLMENT_PRODUCTS_JSON || process.env.IAM_ENROLLMENT_INSTALLATIONS_JSON) ? [issuerForClient('oathweave-enrollment', env.JWT_ISSUER)] : [])])],
+      issuer: policyRegistry.acceptedIssuers(env.JWT_ISSUER),
     })
     const payload = expandAccessTokenGrants(verified.payload, verified.protectedHeader)
     // The same key signs the sign-in challenge, the authorization ticket and the browser session
@@ -303,9 +341,10 @@ export async function verifyAccessToken(token: string): Promise<AccessTokenPaylo
     // presented as one, whatever other claims it carries.
     if (payload['purpose'] !== undefined) throw new Error('Not an access token')
     const access = payload as AccessTokenPayload
-    if (payload.iss !== issuerForClient(access.clientId, env.JWT_ISSUER)) throw new Error('Access-token issuer does not match its client')
-    if (access.clientId && browserClientPolicies[access.clientId] && payload.aud !== browserClientPolicies[access.clientId]!.audience) throw new Error('Invalid resource audience')
-    if (access.clientId === 'oathweave-enrollment' && (payload.delegationVersion !== 1 || typeof payload.aud !== 'string' || !['emberpath','hivemem'].includes(payload.aud) || access.actorType !== 'USER' || !access.sessionId || !access.jti || typeof payload.iat !== 'number' || typeof payload.exp !== 'number' || payload.exp <= payload.iat || payload.exp - payload.iat > 60)) throw new Error('Invalid enrollment delegation')
+    if (payload.iss !== expectedIssuer(access, payload)) throw new Error('Access-token issuer does not match its client')
+    const browserPolicy = access.clientId ? policyRegistry.browserPolicy(access.clientId) : undefined
+    if (browserPolicy && payload.aud !== browserPolicy.audience) throw new Error('Invalid resource audience')
+    if (access.clientId === 'oathweave-enrollment' && (payload.delegationVersion !== 1 || typeof payload.aud !== 'string' || !policyRegistry.enrollmentDelegationAudiences().includes(payload.aud) || access.actorType !== 'USER' || !access.sessionId || !access.jti || typeof payload.iat !== 'number' || typeof payload.exp !== 'number' || payload.exp <= payload.iat || payload.exp - payload.iat > 60)) throw new Error('Invalid enrollment delegation')
     // A delegated token's actor chain must be one Oathweave issues (token-exchange.ts).
     if (payload['act'] !== undefined && !isActorClaim(payload['act'])) throw new Error('Invalid actor claim')
     if (!access.sub || !access.actorType || !Array.isArray(access.roles) || !Array.isArray(access.permissions)) {

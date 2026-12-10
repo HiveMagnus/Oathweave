@@ -1,4 +1,4 @@
-import { browserClientPolicies } from '../services/browser-policies.js'
+import { policyRegistry } from '../services/policy-registry.js'
 import type { MiddlewareHandler } from 'hono'
 import { verifyAccessToken, type AccessTokenPayload } from '../services/token-service.js'
 import { ApiError } from '../types/index.js'
@@ -59,7 +59,7 @@ function mayUseThisApi(payload: AccessTokenPayload, path: string, method: string
   // API, it reaches the administration routes only.
   if (payload['act'] !== undefined) return payload.aud === 'oathweave' ? delegatedTokenMayCall(path, method) : path === USERINFO_PATH
   if (!payload.clientId) return true
-  const policy = Object.hasOwn(browserClientPolicies, payload.clientId) ? browserClientPolicies[payload.clientId] : undefined
+  const policy = policyRegistry.browserPolicy(payload.clientId)
   if (policy) return policy.audience === 'oathweave' || path === USERINFO_PATH
   // Service tokens (client_credentials, service accounts) carry only what their policy grants.
   if (payload.actorType !== 'USER') return true

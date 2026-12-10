@@ -6,6 +6,7 @@ import { clientCredentialsPermissionCeiling } from './token-service.js'
 import { parsePermissionList, userEffectiveGrants, type RoleGrant } from './effective-grants.js'
 import { isRouterDelegatedPrincipal, isRouterProxyPrincipal, legacyRouterOperatorHeader, MAX_OPERATOR_HEADER_BYTES, parseRouterOperatorClaim, ROUTER_PROXY_CLIENT_ID } from './router-operator.js'
 import { ENROLLMENT_ACTOR, parseTokenExchangePolicies, TOKEN_EXCHANGE_GRANT } from './token-exchange-policy.js'
+import { policyRegistry } from './policy-registry.js'
 
 export { isRouterProxyPrincipal, routerOperatorAttributed } from './router-operator.js'
 
@@ -207,7 +208,7 @@ let exchangeParties: { raw: string | undefined; ids: ReadonlySet<string> } | und
 /** Client IDs IAM_TOKEN_EXCHANGE_POLICIES names: the exchanging clients and the actors they may present. */
 function tokenExchangeParties(): ReadonlySet<string> {
   const raw = process.env['IAM_TOKEN_EXCHANGE_POLICIES']
-  if (exchangeParties && exchangeParties.raw === raw) return exchangeParties.ids
+  if (exchangeParties && exchangeParties.raw === raw) return withStoredParties(exchangeParties.ids)
   const ids = new Set<string>([ENROLLMENT_ACTOR])
   try {
     for (const [clientId, policy] of Object.entries(parseTokenExchangePolicies(raw))) {
@@ -218,7 +219,13 @@ function tokenExchangeParties(): ReadonlySet<string> {
     // The server does not start with an invalid value; here it only means no extra names.
   }
   exchangeParties = { raw, ids }
-  return ids
+  return withStoredParties(ids)
+}
+
+/** The same, with the clients and actors the policy registry's database layer names. */
+function withStoredParties(ids: ReadonlySet<string>): ReadonlySet<string> {
+  const stored = policyRegistry.databaseTokenExchangeParties()
+  return stored.length === 0 ? ids : new Set([...ids, ...stored])
 }
 
 /** Changing a client's secret, redirect URIs or grants: see the rules at the top of this file. */
@@ -232,4 +239,6 @@ export function assertMayManageClient(actor: Actor, client: { id?: string; name:
   const parties = tokenExchangeParties()
   if (grantTypes.includes(TOKEN_EXCHANGE_GRANT) || parties.has(client.name) || (client.id !== undefined && parties.has(client.id))) assertUnrestricted(actor, action)
   assertSubset(actor, clientCredentialsPermissionCeiling(client.name), action)
+  // Stored audience grants are keyed by the client's identifier.
+  if (client.id !== undefined && client.id !== client.name) assertSubset(actor, policyRegistry.machineGrants(client.id).flatMap((grant) => grant.permissions), action)
 }

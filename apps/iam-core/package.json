@@ -335,6 +335,14 @@
         "impact": "fast",
         "readableBy": "^1.2.2",
         "note": "Add the key store tables (signing keys and their versions) and give the built-in SUPER_ADMIN, IAM_ADMIN and OPERATOR roles iam:keys:read. Older binaries reject this migration history; retain verified recovery backups."
+      },
+      {
+        "component": "iam",
+        "id": "20261210000000_runtime_policies",
+        "checksum": "534ef34f5d6d6d41aa19e887fa723b981c557460d4f5bc3d444f6fa0f29f75ce",
+        "impact": "fast",
+        "readableBy": "^1.2.2",
+        "note": "Add the three empty run-time policy tables (machine client audience grants, browser client policies, token-exchange policies); no existing table or row changes. Older binaries reject this migration history; retain verified recovery backups."
       }
     ],
     "wireCompatibility": {
