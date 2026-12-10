@@ -231,8 +231,11 @@ async function signedInput(c: Context, path: string, withBody = false) {
 
 installationsRouter.get('/self', async c => {
   const input = await signedInput(c, '/installations/self')
-  const doc = await withSignedInstallationRequest(input, async (_tx, link) => linkDocument(link))
-  return c.json(doc)
+  return withSignedInstallationRequest(input, async (_tx, link) => {
+    if (link.status === 'pending')
+      return c.json({ id: link.id, keyId: link.keyId, status: 'pending' as const }, 202)
+    return c.json(linkDocument(link))
+  }, { allowPending: true })
 })
 
 const signedBodyLimit = bodyLimit({ maxSize: 8192, onError: c => c.json({ error: 'PAYLOAD_TOO_LARGE' }, 413) })

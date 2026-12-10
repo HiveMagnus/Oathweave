@@ -28,9 +28,11 @@ formats.
    `POST /installations/{id}/approve`. Approval creates the confidential product clients and
    the public Agents UI client in the same transaction as activating the link.
 4. The Agent server signs `GET /installations/self` using the path relative to the API base,
-   the Ops origin as signature audience, and the installation ID. The document includes the
-   Oathweave endpoints, scoped audiences and client IDs. Use the exact bytes of the transmitted
-   body for signed writes. Each authenticated nonce is accepted once.
+   the Ops origin as signature audience, and the installation ID. If the server is pending, the
+   signed read returns HTTP 202 with its ID, key ID and pending status. An installer can use this
+   receipt to recover from a lost join response. After approval the signed read returns HTTP 200
+   with the Oathweave endpoints, scoped audiences and client IDs. Use the exact bytes of the
+   transmitted body for signed writes. Each authenticated nonce is accepted once.
 
 The signed `POST /installations/self/registry-token` has an empty body. It returns a
 short-lived service token for `hive-registry` with `registry:installation:write` and this
