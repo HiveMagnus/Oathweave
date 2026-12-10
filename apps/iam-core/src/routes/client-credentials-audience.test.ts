@@ -282,6 +282,38 @@ describe('the policy store', () => {
     expect((await granted(await token('collector', { audience: 'archive', scope: 'archive:read' }))).claims).toMatchObject({ aud: 'archive', permissions: ['archive:read'] })
   })
 
+  it('gives each installation one browser client id that no other installation can take, even after it left', async () => {
+    // The probe from review: alpha names beta's client.
+    await expect(store.setBrowserClientPolicy({ clientId: 'hivexui-beta', audience: 'hive-registry', permissions: [], installationId: 'alpha' })).rejects.toThrow(/browser client of installation alpha is hivexui-agents--alpha/)
+    await store.setBrowserClientPolicy({ clientId: 'hivexui-agents--beta', audience: 'hivexui@beta', permissions: ['magnus:nodes:read'], installationId: 'beta' })
+    await expect(store.setBrowserClientPolicy({ clientId: 'hivexui-agents--beta', audience: 'hive-registry', permissions: [], installationId: 'alpha' })).rejects.toBeInstanceOf(store.PolicyRefusedError)
+    expect(await store.removeInstallationPolicies('beta')).toBe(1)
+    // beta has left: its id is still not alpha's, nor this server's.
+    await expect(store.setBrowserClientPolicy({ clientId: 'hivexui-agents--beta', audience: 'hive-registry', permissions: [], installationId: 'alpha' })).rejects.toBeInstanceOf(store.PolicyRefusedError)
+    await expect(store.setBrowserClientPolicy({ clientId: 'hivexui-agents--beta', audience: 'oathweave', permissions: [] })).rejects.toThrow(/this server cannot take it/)
+    // Nor can alpha take a name first: it has exactly one.
+    await expect(store.setBrowserClientPolicy({ clientId: 'hivexui-agents--gamma', audience: 'hive-registry', permissions: [], installationId: 'alpha' })).rejects.toBeInstanceOf(store.PolicyRefusedError)
+    expect(await harness.prisma.browserClientPolicy.count()).toBe(0)
+    // A row that reaches the table some other way is ignored on load.
+    await harness.prisma.browserClientPolicy.create({ data: { clientId: 'hivexui-beta', audience: 'hive-registry', permissions: '[]', installationId: 'alpha' } })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      await policyRegistry.refresh()
+    } finally {
+      warn.mockRestore()
+    }
+    expect(policyRegistry.isBrowserClient('hivexui-beta')).toBe(false)
+  })
+
+  it('refuses foreign actors in an installation\'s token-exchange policy', async () => {
+    for (const actors of [['hive-router', 'beta_agent'], ['collector']]) {
+      await expect(store.grantTokenExchangeAudience({ ...owned, permissions: ['hivemem:memories:read'], actors })).rejects.toThrow(/as actors/)
+    }
+    expect(await harness.prisma.tokenExchangePolicy.count()).toBe(0)
+    await store.grantTokenExchangeAudience({ ...owned, permissions: ['hivemem:memories:read'], actors: ['alpha_runner'] })
+    expect(policyRegistry.databaseTokenExchangeParties().sort()).toEqual(['alpha_agent-server', 'alpha_runner'])
+  })
+
   it('sets and removes a stored browser policy', async () => {
     await store.setBrowserClientPolicy({ clientId: 'hivexui-agents--alpha', audience: 'hivexui@alpha', permissions: ['magnus:nodes:read'], installationId: 'alpha' })
     expect(policyRegistry.browserPolicy('hivexui-agents--alpha')).toMatchObject({ audience: 'hivexui@alpha' })

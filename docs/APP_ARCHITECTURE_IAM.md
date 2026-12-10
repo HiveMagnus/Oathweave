@@ -107,10 +107,12 @@ ignored. A row is changed or removed only by its owner.
 installation's own clients: a client id that starts with `<installationId>_` (installation ids
 have no underscore, so the prefix names one installation). Such a row is refused for a client the
 environment gives a policy. All stored rows of one kind for a client have one owner, the oldest
-row's; a row of another owner is refused. These rules hold on write and on load, like the guard,
-so one installation can never add audiences to, or decide the issuer of, a client that is not its
-own. Browser client ids (`hivexui-…`) are not tied to an installation by their name; a browser
-policy has one row per client and is changed only by its owner. Rows without an `installationId` belong to
+row's; a row of another owner is refused. The actors an installation's token-exchange row lists
+must be that installation's own clients as well. An installation's browser client is exactly
+`hivexui-agents--<installationId>`: one id per installation, which no other installation can name
+(also after the owner is removed) and which a row of this server cannot take. These rules hold on
+write and on load, like the guard, so one installation can never add audiences to, decide the
+issuer of, or change people's tokens for a client that is not its own. Rows without an `installationId` belong to
 this server and are not subject to the guard. Environment policies are not subject to it either.
 
 The server loads the database layer at start and reloads it after every write and every 30

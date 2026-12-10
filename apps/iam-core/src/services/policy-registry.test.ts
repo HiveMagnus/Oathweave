@@ -276,6 +276,38 @@ describe('the installation guard', () => {
     expect(policyRegistry.machineAudiences('shared')).toEqual(['archive'])
     expect(Object.keys(policyRegistry.tokenExchangePolicy(exchange.clientId)!.audiences)).toEqual(['archive'])
 
+    // An installation's browser client is exactly hivexui-agents--<its id>: it cannot take
+    // another installation's (also one that has left), any other hivexui- name, and this server
+    // cannot take an installation's either. Installation ids may contain '--'; the name is still
+    // one installation's, because it must equal the whole id.
+    const peopleBefore = { issuer: issuerForClient('hivexui-beta', 'native-identity'), permissions: browserPermissions('hivexui-beta', ['magnus:nodes:read']) }
+    expect(peopleBefore).toEqual({ issuer: 'native-identity', permissions: ['magnus:nodes:read'] })
+    const foreignBrowser = [
+      { clientId: 'hivexui-beta', audience: 'hive-registry', permissions: [], installationId: 'alpha' },
+      { clientId: 'hivexui-agents--beta', audience: 'hive-registry', permissions: [], installationId: 'alpha' },
+      { clientId: 'hivexui-agents--alpha--x', audience: 'hive-registry', permissions: [], installationId: 'alpha' },
+      { clientId: 'hivexui-agents--alpha', audience: 'hive-registry', permissions: [], installationId: 'alpha--x' },
+      { clientId: 'hivexui-agents--alpha', audience: 'hivexui@alpha', permissions: [], installationId: null },
+    ]
+    for (const row of foreignBrowser) expect(() => policyRegistry.checkBrowserPolicy(row), JSON.stringify(row)).toThrow(PolicyRefusedError)
+    expect(policyRegistry.replaceDatabaseLayer({ browserPolicies: foreignBrowser })).toHaveLength(5)
+    expect(policyRegistry.browserClientIds()).toEqual(['hivexui-console'])
+    // People's tokens for those clients are what they were.
+    expect({ issuer: issuerForClient('hivexui-beta', 'native-identity'), permissions: browserPermissions('hivexui-beta', ['magnus:nodes:read']) }).toEqual(peopleBefore)
+    expect(issuerForClient('hivexui-agents--beta', 'native-identity')).toBe('native-identity')
+    expect(policyRegistry.checkBrowserPolicy({ clientId: 'hivexui-agents--alpha--x', audience: 'hive-registry', permissions: [], installationId: 'alpha--x' })).toMatchObject({ installationId: 'alpha--x' })
+    expect(policyRegistry.checkBrowserPolicy({ clientId: 'hivexui-emberpath', audience: 'emberpath', permissions: [], installationId: null })).toMatchObject({ installationId: null })
+
+    // The actors an installation's token-exchange policy lists are its own clients too.
+    for (const actors of [['hive-router'], ['beta_agent'], ['alpha_runner', 'gateway'], ['oathweave-enrollment']]) {
+      expect(() => policyRegistry.checkTokenExchangeGrant({ ...exchange, actors }), actors.join()).toThrow(/as actors/)
+    }
+    expect(policyRegistry.replaceDatabaseLayer({ tokenExchangeGrants: [{ ...exchange, actors: ['hive-router', 'beta_agent'] }] })).toHaveLength(1)
+    expect(policyRegistry.databaseTokenExchangeParties()).toEqual([])
+    expect(policyRegistry.checkTokenExchangeGrant({ ...exchange, actors: ['alpha_runner'] })).toMatchObject({ actors: ['alpha_runner'] })
+    // This server's own rows may name any actor.
+    expect(policyRegistry.checkTokenExchangeGrant({ clientId: 'relay-server', audience: 'archive', permissions: ['archive:read'], actors: ['beta_agent'] })).toMatchObject({ actors: ['beta_agent'] })
+
     // Rows that reached the tables some other way grant nothing.
     expect(policyRegistry.replaceDatabaseLayer(breaking)).toHaveLength(12)
     expect(policyRegistry.machineClientPolicy('alpha_agent-server')).toEqual({ ok: true, policy: undefined, source: undefined })
@@ -286,7 +318,7 @@ describe('the installation guard', () => {
     // The same rows without an installation are this server's own: not subject to the guard.
     expect(policyRegistry.replaceDatabaseLayer({
       machineGrants: [{ ...machine, installationId: null, audience: 'oathweave', permissions: ['iam:users:read'] }],
-      browserPolicies: [{ ...browser, installationId: null, audience: 'oathweave', permissions: ['iam:users:read'] }],
+      browserPolicies: [{ ...browser, clientId: 'hivexui-operator', installationId: null, audience: 'oathweave', permissions: ['iam:users:read'] }],
       tokenExchangeGrants: [{ ...exchange, installationId: null, audience: 'oathweave', permissions: ['iam:users:read'], subjectAudiences: ['oathweave'] }],
     })).toEqual([])
   })

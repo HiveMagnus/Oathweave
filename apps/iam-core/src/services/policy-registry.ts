@@ -23,11 +23,16 @@
  *
  * Who owns a client. An installation's machine and token-exchange policies can name only that
  * installation's own clients: a client whose id starts with `<installation id>_` (an
- * installation id has no underscore, so the prefix names exactly one installation). Such a row
- * is also refused for a client the environment gives a policy, and all stored policies of one
- * kind for a client have one owner (the oldest row's). So one installation cannot add an
+ * installation id has no underscore, so the prefix names exactly one installation). The actors
+ * an installation's token-exchange policy lists are held to the same rule. Such a row is also
+ * refused for a client the environment gives a policy, and all stored policies of one kind for
+ * a client have one owner (the oldest row's). An installation's browser client is exactly
+ * `hivexui-agents--<installation id>`: one id per installation, which no other installation can
+ * name, and which a row of this server cannot take either. So one installation cannot add an
  * audience to another's client, to an environment client or to a client of this server, decide
- * its issuer, or make its requests ambiguous. Checked on write and on load, like the guard.
+ * its issuer, make its requests ambiguous, or take a client id that belongs to another
+ * installation (also after that installation is removed). Checked on write and on load, like
+ * the guard.
  *
  * People's tokens. A stored machine audience grant is for that client's own client_credentials
  * tokens. It never changes the audience or the issuer of a person's token for the client: those
@@ -111,6 +116,12 @@ export function installationClientPrefix(installation: string): string {
   return `${installation}_`
 }
 
+/** The id of an installation's own browser client. */
+export const INSTALLATION_BROWSER_CLIENT_PREFIX = 'hivexui-agents--'
+export function installationBrowserClientId(installation: string): string {
+  return `${INSTALLATION_BROWSER_CLIENT_PREFIX}${installation}`
+}
+
 /** Whether this client id is one the installation owns. */
 export function installationOwnsClient(clientId: string, installation: string): boolean {
   const prefix = installationClientPrefix(installation)
@@ -184,6 +195,11 @@ export class PolicyRegistry {
     const policy = this.#parse(browserClientPolicySchema, input)
     this.#guard({ installationId: policy.installationId, audiences: [policy.audience], permissions: policy.permissions })
     if (Object.hasOwn(browserClientPolicies, policy.clientId)) throw new PolicyRefusedError(`${policy.clientId} has an environment browser policy; it wins`)
+    // The browser client of an installation is named after it, and only it may hold that name.
+    if (policy.installationId !== null && policy.clientId !== installationBrowserClientId(policy.installationId))
+      throw new PolicyRefusedError(`the browser client of installation ${policy.installationId} is ${installationBrowserClientId(policy.installationId)}, not ${policy.clientId}`)
+    if (policy.installationId === null && policy.clientId.startsWith(INSTALLATION_BROWSER_CLIENT_PREFIX))
+      throw new PolicyRefusedError(`${policy.clientId} is the name of an installation's browser client; this server cannot take it`)
     return policy
   }
 
@@ -194,6 +210,10 @@ export class PolicyRegistry {
     this.#guard({ installationId: grant.installationId, audiences: [grant.audience, ...grant.subjectAudiences], permissions: grant.permissions })
     const fixed = own(tokenExchangePolicies, grant.clientId)
     this.#refuseForeignClient(grant, fixed !== undefined)
+    const installation = grant.installationId
+    const foreignActor = installation === null ? undefined : grant.actors.find((actor) => !installationOwnsClient(actor, installation))
+    if (foreignActor !== undefined)
+      throw new PolicyRefusedError(`a policy of installation ${installation} can name only its own clients (${installationClientPrefix(installation!)}<name>) as actors, not ${foreignActor}`)
     if (fixed && Object.hasOwn(fixed.audiences, grant.audience)) throw new PolicyRefusedError(`the environment policy of ${grant.clientId} already sets audience ${grant.audience}; it wins`)
     return grant
   }
