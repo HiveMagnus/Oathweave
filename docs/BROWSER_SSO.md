@@ -1,6 +1,6 @@
 # Browser SSO integration
 
-HiveXUI is a public client. Register one public client per product audience, with
+HiveXUI is a public client. On Hive 3, register one public client per product audience, with
 an exact HTTPS redirect URI ending in `/auth/callback`, the authorization_code
 grant, and an explicit first-party policy when the suite operator owns both
 applications. Public clients require S256 PKCE even when first-party.
@@ -16,7 +16,7 @@ It does not grant permissions by itself. Identity administration does not imply
 product administration. Interactive browser login returns only its server-owned session and public profile;
 native access/refresh credentials are removed from that response. Product access
 and ID tokens expire within fifteen minutes,
-and browser code exchange does not return refresh credentials.
+and ordinary product browser code exchange does not return refresh credentials.
 
 Set `IAM_BROWSER_ISSUER=https://identity.example.com` for browser clients. The
 existing `JWT_ISSUER` continues to identify native user and machine tokens.
@@ -31,6 +31,28 @@ The browser opt-in header requires a matching Origin. Login, existing MFA and
 WebAuthn completion pass through this boundary. Logout revokes the server session,
 which resources validate online. Bearer credentials remain in browser memory.
 The state, nonce, ID-token signature and access-token hash are verified by HiveXUI.
+
+## Hive 4 Agent servers
+
+Approving an Agent server registers `hivexui-agents--<id>` as a public client with
+one redirect URI, the Agent server's HTTPS origin followed by `/auth/callback`.
+The sign-in takes place on the Ops origin with S256 PKCE. Authorization for this
+client uses the Ops browser cookie. The code exchange requires that live browser
+session and current access to the Agent server. It
+returns a shell access token for `hivexui@<id>` and one rotating refresh token
+bound to the same browser session and client.
+
+To obtain a product token, send `grant_type=refresh_token`, `client_id`,
+`refresh_token`, and `audience=<product>@<id>` to the OAuth token endpoint. The
+product must be advertised by that server and have a reviewed browser permission
+policy. Each token carries `hive_installation` and only the user's current
+permissions from that product's ceiling. Installations may have different role
+assignments for the same user. The browser holds tokens in memory and serializes
+refreshes, replacing the refresh token after every successful response. If a
+response is lost, retry the same refresh token and audience within the retry
+window. Omitting `audience` requests a shell token. Product access expires within
+fifteen minutes, and a refresh stops succeeding when the user loses access or
+the installation or browser session is suspended or revoked.
 
 The added authorization-code binding migration is additive, but legacy binaries
 do not recognize its migration history. Rehearse storage recovery before applying

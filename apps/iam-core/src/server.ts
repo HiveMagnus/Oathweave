@@ -29,6 +29,7 @@ import { webauthnRouter } from './routes/webauthn.js'
 import { devicesRouter } from './routes/devices.js'
 import { enrollmentsRouter } from './routes/enrollments.js'
 import { keysRouter } from './routes/keys.js'
+import { installationsRouter } from './routes/installations.js'
 import { enrollmentConfigurations } from './services/enrollment-runtime.js'
 
 /** Where an issuer's discovery documents live: at the root, and under the issuer's path. */
@@ -111,6 +112,7 @@ export function createApp(): Hono {
   app.route('/api/v1/devices', devicesRouter)
   app.route('/api/v1/enrollments', enrollmentsRouter)
   app.route('/api/v1/keys', keysRouter)
+  app.route('/api/v1/installations', installationsRouter)
   app.route('/api/docs', docsRouter)
 
   // ── Discovery at the issuer (OpenID Connect Discovery §4, RFC 8414 §3) ──

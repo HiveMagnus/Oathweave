@@ -42,6 +42,7 @@ export const envSchema = z.object({
   IAM_BROWSER_API_BASE_URL: z.string().optional(),
   // Public HTTPS URL this server's /api/v1 routes are reached at; native discovery metadata uses it.
   IAM_PUBLIC_URL: z.string().optional(),
+  IAM_LINK_CA_SHA256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   // HTTPS page where a person enters a device sign-in's user code (RFC 8628 verification_uri).
   IAM_DEVICE_VERIFICATION_URL: z.string().optional(),
   JWT_ACCESS_TTL: z.coerce.number().default(900),

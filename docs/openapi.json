@@ -466,19 +466,44 @@
             "type": "string"
           },
           "grant_types_supported": {
-            "items": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "authorization_code"
-                  ],
-                  "type": "string"
-                }
-              ]
-            },
-            "maxItems": 1,
-            "minItems": 1,
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "authorization_code"
+                      ],
+                      "type": "string"
+                    }
+                  ]
+                },
+                "maxItems": 1,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "authorization_code"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "enum": [
+                        "refresh_token"
+                      ],
+                      "type": "string"
+                    }
+                  ]
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              }
+            ]
           },
           "id_token_signing_alg_values_supported": {
             "items": {
@@ -8110,6 +8135,2118 @@
         ]
       }
     },
+    "/api/v1/installations": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Optional link status",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "pending",
+                "active",
+                "suspended",
+                "revoked",
+                "left"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Continue after this Agent server ID",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "ca": {
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "keyFingerprint": {
+                            "type": "string"
+                          },
+                          "keyId": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": [
+                              "agents"
+                            ],
+                            "type": "string"
+                          },
+                          "linkProtocol": {
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          "origin": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "products": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "registryRecordId": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "enum": [
+                              "pending",
+                              "active",
+                              "suspended",
+                              "revoked",
+                              "left"
+                            ],
+                            "type": "string"
+                          },
+                          "updatedAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "origin",
+                          "ca",
+                          "status",
+                          "products",
+                          "keyId",
+                          "keyFingerprint",
+                          "linkProtocol",
+                          "registryRecordId",
+                          "createdAt",
+                          "updatedAt"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "nextCursor": {
+                      "nullable": true,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "nextCursor"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "List the tenant’s Agent server links",
+        "tags": [
+          "Installations"
+        ]
+      }
+    },
+    "/api/v1/installations/{id}/access-mode": {
+      "put": {
+        "parameters": [
+          {
+            "description": "Agent server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "accessMode": {
+                    "enum": [
+                      "explicit",
+                      "tenant-wide"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "accessMode"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Installation access mode updated"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Set explicit access or preserve tenant-wide grants during a conversion",
+        "tags": [
+          "Installations"
+        ]
+      }
+    },
+    "/api/v1/installations/{id}/approve": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Agent server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "keyFingerprint": {
+                    "maxLength": 64,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "keyFingerprint"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "ca": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "keyFingerprint": {
+                      "type": "string"
+                    },
+                    "keyId": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "agents"
+                      ],
+                      "type": "string"
+                    },
+                    "linkProtocol": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "origin": {
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "products": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "registryRecordId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pending",
+                        "active",
+                        "suspended",
+                        "revoked",
+                        "left"
+                      ],
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "origin",
+                    "ca",
+                    "status",
+                    "products",
+                    "keyId",
+                    "keyFingerprint",
+                    "linkProtocol",
+                    "registryRecordId",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "approve an Agent server link as a recent Ops operator",
+        "tags": [
+          "Installations"
+        ]
+      }
+    },
+    "/api/v1/installations/{id}/resume": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Agent server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "ca": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "keyFingerprint": {
+                      "type": "string"
+                    },
+                    "keyId": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "agents"
+                      ],
+                      "type": "string"
+                    },
+                    "linkProtocol": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "origin": {
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "products": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "registryRecordId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pending",
+                        "active",
+                        "suspended",
+                        "revoked",
+                        "left"
+                      ],
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "origin",
+                    "ca",
+                    "status",
+                    "products",
+                    "keyId",
+                    "keyFingerprint",
+                    "linkProtocol",
+                    "registryRecordId",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "resume an Agent server link as a recent Ops operator",
+        "tags": [
+          "Installations"
+        ]
+      }
+    },
+    "/api/v1/installations/{id}/revoke": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Agent server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "ca": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "keyFingerprint": {
+                      "type": "string"
+                    },
+                    "keyId": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "agents"
+                      ],
+                      "type": "string"
+                    },
+                    "linkProtocol": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "origin": {
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "products": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "registryRecordId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pending",
+                        "active",
+                        "suspended",
+                        "revoked",
+                        "left"
+                      ],
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "origin",
+                    "ca",
+                    "status",
+                    "products",
+                    "keyId",
+                    "keyFingerprint",
+                    "linkProtocol",
+                    "registryRecordId",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "revoke an Agent server link as a recent Ops operator",
+        "tags": [
+          "Installations"
+        ]
+      }
+    },
+    "/api/v1/installations/{id}/roles": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Agent server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Continue after this assignment cursor",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accessMode": {
+                      "enum": [
+                        "explicit",
+                        "tenant-wide"
+                      ],
+                      "type": "string"
+                    },
+                    "assignments": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "roleId": {
+                            "type": "string"
+                          },
+                          "userId": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "userId",
+                          "roleId"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "nextCursor": {
+                      "nullable": true,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "accessMode",
+                    "assignments",
+                    "nextCursor"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "List role assignments for one Agent server",
+        "tags": [
+          "Installations"
+        ]
+      },
+      "put": {
+        "parameters": [
+          {
+            "description": "Agent server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "roleId": {
+                    "type": "string"
+                  },
+                  "userId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "userId",
+                  "roleId"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Assignment now exists"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Assign an existing role within one Agent server",
+        "tags": [
+          "Installations"
+        ]
+      }
+    },
+    "/api/v1/installations/{id}/roles/{userId}/{roleId}": {
+      "delete": {
+        "parameters": [
+          {
+            "description": "Agent server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "User ID",
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Role ID",
+            "in": "path",
+            "name": "roleId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Assignment removed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Remove one Agent server role assignment",
+        "tags": [
+          "Installations"
+        ]
+      }
+    },
+    "/api/v1/installations/{id}/suspend": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Agent server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "ca": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "keyFingerprint": {
+                      "type": "string"
+                    },
+                    "keyId": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "agents"
+                      ],
+                      "type": "string"
+                    },
+                    "linkProtocol": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "origin": {
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "products": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "registryRecordId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pending",
+                        "active",
+                        "suspended",
+                        "revoked",
+                        "left"
+                      ],
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "origin",
+                    "ca",
+                    "status",
+                    "products",
+                    "keyId",
+                    "keyFingerprint",
+                    "linkProtocol",
+                    "registryRecordId",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "suspend an Agent server link as a recent Ops operator",
+        "tags": [
+          "Installations"
+        ]
+      }
+    },
+    "/api/v1/installations/join": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "ca": {
+                    "type": "string"
+                  },
+                  "clientSecretHashes": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "linkProtocol": {
+                    "enum": [
+                      1
+                    ],
+                    "type": "number"
+                  },
+                  "origin": {
+                    "format": "uri",
+                    "type": "string"
+                  },
+                  "products": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "proof": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "nonce": {
+                        "type": "string"
+                      },
+                      "signature": {
+                        "type": "string"
+                      },
+                      "timestamp": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "timestamp",
+                      "nonce",
+                      "signature"
+                    ],
+                    "type": "object"
+                  },
+                  "publicKey": {
+                    "type": "string"
+                  },
+                  "serverId": {
+                    "type": "string"
+                  },
+                  "token": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "linkProtocol",
+                  "token",
+                  "serverId",
+                  "origin",
+                  "publicKey",
+                  "products",
+                  "ca",
+                  "clientSecretHashes",
+                  "proof"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "ca": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "keyFingerprint": {
+                      "type": "string"
+                    },
+                    "keyId": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "agents"
+                      ],
+                      "type": "string"
+                    },
+                    "linkProtocol": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "origin": {
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "products": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "registryRecordId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pending",
+                        "active",
+                        "suspended",
+                        "revoked",
+                        "left"
+                      ],
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "origin",
+                    "ca",
+                    "status",
+                    "products",
+                    "keyId",
+                    "keyFingerprint",
+                    "linkProtocol",
+                    "registryRecordId",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The Agent server is pending operator approval"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too many requests, or too many failed client authentications from this address; see Retry-After"
+          }
+        },
+        "summary": "Submit a signed join request for operator approval",
+        "tags": [
+          "Installations"
+        ]
+      }
+    },
+    "/api/v1/installations/join-tokens": {
+      "post": {
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "expiresAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "token": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "token",
+                    "expiresAt"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "503": {
+            "description": "Agent server linking is unconfigured"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Issue a single-use Agent server join token to a recent Ops operator",
+        "tags": [
+          "Installations"
+        ]
+      }
+    },
+    "/api/v1/installations/self": {
+      "get": {
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-hive-link-server",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-key-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-nonce",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "audiences": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "clientIds": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "endpoints": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "issuer": {
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "linkProtocol": {
+                      "enum": [
+                        1
+                      ],
+                      "type": "number"
+                    },
+                    "registry": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "recordId": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "format": "uri",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "recordId"
+                      ],
+                      "type": "object"
+                    },
+                    "serverId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "linkProtocol",
+                    "serverId",
+                    "issuer",
+                    "endpoints",
+                    "audiences",
+                    "clientIds",
+                    "registry"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "summary": "Read this active Agent server’s signed link document",
+        "tags": [
+          "Installations"
+        ]
+      }
+    },
+    "/api/v1/installations/self/leave": {
+      "post": {
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-hive-link-server",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-key-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-nonce",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Agent server link retired"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Retire the signed Agent server link",
+        "tags": [
+          "Installations"
+        ]
+      }
+    },
+    "/api/v1/installations/self/registry-token": {
+      "post": {
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-hive-link-server",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-key-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-nonce",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "access_token": {
+                      "type": "string"
+                    },
+                    "expires_in": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "token_type": {
+                      "enum": [
+                        "Bearer"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "access_token",
+                    "token_type",
+                    "expires_in"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "summary": "Issue a scoped Registry writer token to the signed active Agent server",
+        "tags": [
+          "Installations"
+        ]
+      }
+    },
+    "/api/v1/installations/self/rotate-key": {
+      "post": {
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-hive-link-server",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-key-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-nonce",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "proof": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "nonce": {
+                        "type": "string"
+                      },
+                      "signature": {
+                        "type": "string"
+                      },
+                      "timestamp": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "timestamp",
+                      "nonce",
+                      "signature"
+                    ],
+                    "type": "object"
+                  },
+                  "publicKey": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "publicKey",
+                  "proof"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "ca": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "keyFingerprint": {
+                      "type": "string"
+                    },
+                    "keyId": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "agents"
+                      ],
+                      "type": "string"
+                    },
+                    "linkProtocol": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "origin": {
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "products": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "registryRecordId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pending",
+                        "active",
+                        "suspended",
+                        "revoked",
+                        "left"
+                      ],
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "origin",
+                    "ca",
+                    "status",
+                    "products",
+                    "keyId",
+                    "keyFingerprint",
+                    "linkProtocol",
+                    "registryRecordId",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Rotate the signed Agent server link key with proof of the new key",
+        "tags": [
+          "Installations"
+        ]
+      }
+    },
+    "/api/v1/installations/self/rotate-secret": {
+      "post": {
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-hive-link-server",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-key-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-nonce",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-hive-link-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "product": {
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "pattern": "^[a-f0-9]{64}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "product",
+                  "sha256"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Product secret hash updated"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Rotate one Agent product credential by hash",
+        "tags": [
+          "Installations"
+        ]
+      }
+    },
     "/api/v1/keys": {
       "get": {
         "description": "Read-only. Keys are created, rotated, disabled and used to sign with the keys commands of the CLI on the server; no API route does, and no response carries private material. A fingerprint is the SHA-256 of the public key's SubjectPublicKeyInfo (DER) in lowercase hexadecimal. A signature covers the bytes \"oathweave-key-store-signature/v1\\nkey:NAME\\ncontext:CONTEXT\\nsha256:DIGEST\\n\".",
@@ -9545,7 +11682,7 @@
     },
     "/api/v1/oauth/token": {
       "post": {
-        "description": "An authorization_code exchange is always bound to the client the code was issued to. A confidential client must authenticate with its client secret (client_secret in the body, or HTTP Basic) and, when it started the flow with a PKCE challenge, also send the code_verifier. A public client has no secret: it must have started the flow with an S256 code_challenge and must send the matching code_verifier. A missing, unknown or wrong client credential answers 401 invalid_client; a missing or wrong code_verifier, a code issued to another client and a used or expired code answer 400 invalid_grant. With HTTP Basic (client_secret_basic) the form-URL-encoded username is the client_id, and a body client_id must match it. A refresh_token request from a confidential client must authenticate the same way; refresh is refused after the session's hard expiry, and presenting an already-rotated refresh token revokes its session. Failed client authentications are counted per address: past the ceiling the endpoint answers 429 before verifying any secret. A client_credentials request may name one of the audiences the client is granted in audience: the token is addressed to it and carries that grant's permissions and lifetime. Without audience the token is for the client's own configured audience (or its only stored grant). An audience the client was not granted answers 400 invalid_target, as does a request without audience from a client that has several stored grants and no configured audience. Token exchange (RFC 8693, grant_type urn:ietf:params:oauth:grant-type:token-exchange) needs an authenticated confidential client with that grant and a token-exchange policy (an IAM_TOKEN_EXCHANGE_POLICIES entry or a stored one). subject_token_type is urn:ietf:params:oauth:token-type:access_token (a person's token issued to the client or addressed to one of its subjectAudiences) or, when the policy lists refresh_token in subjectTokenTypes, urn:ietf:params:oauth:token-type:refresh_token (live, issued to this client, not rotated by the exchange); id_token, jwt, saml1 and saml2 are refused with invalid_request and the reason. audience is required and must be one the policy names (else invalid_target); scope narrows the policy's permissions to those the person still holds (none left: invalid_scope). An optional actor_token (a machine client's client_credentials token, actor_token_type urn:ietf:params:oauth:token-type:access_token) that the policy lists in the audience's actors makes that client the current actor: act {sub: actor, act: {sub: caller}}. The response has access_token, issued_token_type urn:ietf:params:oauth:token-type:access_token, token_type Bearer, expires_in (at most the policy lifetime and never past the subject or actor token) and scope, and never a refresh token. A delegated token (one with act) is refused as subject or actor. A subject_token or actor_token that is invalid, expired, revoked or not acceptable under the policy answers 400 invalid_request (RFC 8693 section 2.2.2), naming the token. Every exchange is audited, granted or refused.",
+        "description": "An authorization_code exchange is always bound to the client the code was issued to. A confidential client must authenticate with its client secret (client_secret in the body, or HTTP Basic) and, when it started the flow with a PKCE challenge, also send the code_verifier. A public client has no secret: it must have started the flow with an S256 code_challenge and must send the matching code_verifier. A missing, unknown or wrong client credential answers 401 invalid_client; a missing or wrong code_verifier, a code issued to another client and a used or expired code answer 400 invalid_grant. With HTTP Basic (client_secret_basic) the form-URL-encoded username is the client_id, and a body client_id must match it. An Agent server browser client may use its live session-bound refresh token and request one advertised product audience for its installation. Other HiveXUI browser clients remain code-only. A refresh_token request from a confidential client must authenticate the same way; refresh is refused after the session's hard expiry, and presenting an already-rotated refresh token revokes its session. Failed client authentications are counted per address: past the ceiling the endpoint answers 429 before verifying any secret. A client_credentials request may name one of the audiences the client is granted in audience: the token is addressed to it and carries that grant's permissions and lifetime. Without audience the token is for the client's own configured audience (or its only stored grant). An audience the client was not granted answers 400 invalid_target, as does a request without audience from a client that has several stored grants and no configured audience. Token exchange (RFC 8693, grant_type urn:ietf:params:oauth:grant-type:token-exchange) needs an authenticated confidential client with that grant and a token-exchange policy (an IAM_TOKEN_EXCHANGE_POLICIES entry or a stored one). subject_token_type is urn:ietf:params:oauth:token-type:access_token (a person's token issued to the client or addressed to one of its subjectAudiences) or, when the policy lists refresh_token in subjectTokenTypes, urn:ietf:params:oauth:token-type:refresh_token (live, issued to this client, not rotated by the exchange); id_token, jwt, saml1 and saml2 are refused with invalid_request and the reason. audience is required and must be one the policy names (else invalid_target); scope narrows the policy's permissions to those the person still holds (none left: invalid_scope). An optional actor_token (a machine client's client_credentials token, actor_token_type urn:ietf:params:oauth:token-type:access_token) that the policy lists in the audience's actors makes that client the current actor: act {sub: actor, act: {sub: caller}}. The response has access_token, issued_token_type urn:ietf:params:oauth:token-type:access_token, token_type Bearer, expires_in (at most the policy lifetime and never past the subject or actor token) and scope, and never a refresh token. A delegated token (one with act) is refused as subject or actor. A subject_token or actor_token that is invalid, expired, revoked or not acceptable under the policy answers 400 invalid_request (RFC 8693 section 2.2.2), naming the token. Every exchange is audited, granted or refused.",
         "operationId": "oauthToken",
         "requestBody": {
           "content": {
@@ -9726,7 +11863,7 @@
           }
         },
         "security": [],
-        "summary": "Exchange a one-use authorization code with PKCE. Suite browser clients receive no refresh token.",
+        "summary": "Exchange a one-use authorization code with PKCE or rotate a client-bound refresh token.",
         "tags": [
           "Auth"
         ]
@@ -11688,6 +13825,10 @@
     {
       "description": "Key store: signing keys and their public keys, read-only",
       "name": "Keys"
+    },
+    {
+      "description": "Tenant directory, Agent server join and link lifecycle",
+      "name": "Installations"
     }
   ]
 }

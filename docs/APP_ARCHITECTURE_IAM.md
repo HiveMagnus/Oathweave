@@ -72,10 +72,10 @@ policy registry (`apps/iam-core/src/services/policy-registry.ts`):
    `IAM_BROWSER_CLIENT_POLICIES` and `IAM_TOKEN_EXCHANGE_POLICIES`. It is read once at start, as
    before, and wins wherever both layers name the same thing.
 2. **The database layer**: the tables `machine_client_audience_grants`, `browser_client_policies`
-   and `token_exchange_policies`. A row takes effect without a restart. No HTTP route writes these
-   tables yet; `apps/iam-core/src/services/policy-store.ts` is the internal write service. All
-   three tables are empty unless something writes to them, and with empty tables every token is
-   what the environment layer alone would issue.
+   and `token_exchange_policies`. A row takes effect without a restart. Agent server approval
+   writes the link-owned machine and browser policies in the same transaction as activation.
+   Leaving or revoking a link removes its policies. See [Agent server links](INSTALLATION_LINKS.md).
+   With empty tables, the environment layer supplies all policy.
 
 What the database layer can add, and what it cannot change:
 

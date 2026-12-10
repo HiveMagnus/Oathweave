@@ -85,6 +85,26 @@ A repeated acknowledged or expired issuance returns 410 instead of issuing again
 HiveXUI displays the exact operation receipt in memory, can explicitly resume a
 pending operation, and preserves operation IDs without storing bearer tokens.
 
+## Linked Agent servers
+
+An active linked server offering Emberpath and HiveMem is available for product
+enrollment when the operator has access to that server. The coordinator uses the
+approved server origin and its pinned CA. On that origin, the API prefixes are
+`/api/emberpath` and `/api/hivemem`. If a linked server has the same ID as a static
+namespace, the link governs access, including after suspension or revocation.
+
+The operator needs the required enrollment permissions in that server's role
+assignments. Each short-lived product delegation carries its exact audience
+(`emberpath@<serverId>` or `hivemem@<serverId>`) and the matching
+`hive_installation` claim. UserInfo checks that the link and the operator's
+current installation permissions still authorize those delegated permissions.
+
+Linked enrollment issues only Emberpath and HiveMem credentials. The
+`iamClientId` field remains part of the request for client compatibility, and
+`roleIds` must be empty. Legacy enrollment retains its native IAM credential
+and role assignment behavior. Linked and legacy receipts use separate journal
+namespaces.
+
 ## Offline legacy adoption
 
 Keep the old Emberpath coordinator and its frontend available for recovery until

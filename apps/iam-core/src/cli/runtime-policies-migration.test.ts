@@ -29,11 +29,14 @@ describe('run-time policies migration', () => {
   it('adds three empty tables to an existing database, changes nothing else, and can be undone', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'oathweave-runtime-policies-migration-'))
     const earlier = join(directory, 'earlier')
+    const throughPolicyMigration = join(directory, 'through-policy-migration')
     mkdirSync(earlier)
+    mkdirSync(throughPolicyMigration)
     const names = readLocalMigrations(MIGRATIONS_DIR).map((migration) => migration.name)
     const position = names.indexOf(MIGRATION)
-    expect(position).toBe(names.length - 1)
+    expect(position).toBeGreaterThan(0)
     for (const name of names.slice(0, position)) cpSync(join(MIGRATIONS_DIR, name), join(earlier, name), { recursive: true })
+    for (const name of names.slice(0, position + 1)) cpSync(join(MIGRATIONS_DIR, name), join(throughPolicyMigration, name), { recursive: true })
     const path = join(directory, 'iam.db')
     await applyMigrations(path, earlier)
 
@@ -45,7 +48,7 @@ describe('run-time policies migration', () => {
     seed.close()
     const before = snapshot(path)
 
-    const result = await applyMigrations(path, MIGRATIONS_DIR)
+    const result = await applyMigrations(path, throughPolicyMigration)
     expect(result.appliedNow).toEqual([MIGRATION])
     const after = snapshot(path)
     const added = after.objects.filter((object) => !before.objects.some((existing) => existing.type === object.type && existing.name === object.name))
@@ -67,6 +70,6 @@ describe('run-time policies migration', () => {
     expect(planMigrations(path, earlier).pending).toEqual([])
     expect(snapshot(path)).toEqual(before)
     // And it applies again.
-    expect((await applyMigrations(path, MIGRATIONS_DIR)).appliedNow).toEqual([MIGRATION])
+    expect((await applyMigrations(path, throughPolicyMigration)).appliedNow).toEqual([MIGRATION])
   })
 })

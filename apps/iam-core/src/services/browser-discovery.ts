@@ -6,6 +6,7 @@ import { ApiError } from '../types/index.js'
 import { policyRegistry } from './policy-registry.js'
 import { ID_TOKEN_CLAIMS } from './oidc-claims.js'
 import { PROMPT_VALUES } from './authorization-prompt.js'
+import { isInstallationBrowserClient } from './installation-browser.js'
 
 export async function getBrowserOpenIdConfiguration(clientId: string) {
   if (!policyRegistry.isBrowserClient(clientId)) throw new ApiError(
@@ -32,7 +33,7 @@ export async function getBrowserOpenIdConfiguration(clientId: string) {
     jwks_uri: api + '/oauth/jwks',
     end_session_endpoint: api + '/oauth/logout',
     response_types_supported: ['code'],
-    grant_types_supported: ['authorization_code'],
+    grant_types_supported: isInstallationBrowserClient(clientId) ? ['authorization_code', 'refresh_token'] : ['authorization_code'],
     subject_types_supported: ['public'],
     id_token_signing_alg_values_supported: ['RS256'],
     scopes_supported: ['openid', 'profile', 'email'],

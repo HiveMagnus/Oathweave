@@ -17,6 +17,7 @@ interface StoredClient {
   redirectUris: string
   grantTypes: string
   firstParty: boolean
+  installationId?: string
 }
 interface StoredCode {
   id: string
@@ -43,6 +44,8 @@ const store = vi.hoisted(() => ({
   secretChecks: 0,
   ip: '198.51.100.10',
   groupRoles: [] as { name: string; permissions: string }[],
+  installationGranted: false,
+  sessionExpiry: null as Date | null,
 }))
 const clients = store.clients as Map<string, StoredClient>
 const codes = store.codes as Map<string, StoredCode>
@@ -115,6 +118,12 @@ vi.mock('../services/session-service.js', () => ({
 vi.mock('../services/audit-service.js', () => ({
   logAuditEvent: async (event: { eventType: string }) => void store.audits.push(event.eventType),
 }))
+vi.mock('../services/installation-links.js', () => ({
+  findInstallation: async () => ({ id: 'agent-one', status: 'active', products: ['hivemem'] }),
+}))
+vi.mock('../services/installation-access.js', () => ({
+  resolveInstallationAccess: async () => store.installationGranted ? { roles: ['AGENT'], permissions: [] } : null,
+}))
 vi.mock('../services/token-service.js', () => ({
   rotateRefreshToken: vi.fn(async () => ({ accessToken: 'rotated-access', refreshToken: 'rotated-refresh', expiresIn: 900 })),
   issueIdToken: async () => 'fake-id-token',
@@ -158,7 +167,7 @@ vi.mock('../db/client.js', () => ({
       },
       delete: async () => undefined,
     },
-    session: { findFirst: async () => null },
+    session: { findFirst: async () => store.sessionExpiry ? { expiresAt: store.sessionExpiry, createdAt: new Date() } : null },
     refreshToken: { deleteMany: async () => ({ count: 0 }) },
     userRoleAssignment: {
       findMany: async () => [{ role: { name: 'VIEWER', permissions: JSON.stringify(['example:read']) } }],
@@ -174,6 +183,7 @@ const { oauthRouter } = await import('./oauth.js')
 const { tokensRouter } = await import('./tokens.js')
 const { createAuthorizationCode, validateAuthorizeRequest } = await import('../services/oauth-service.js')
 const { rotateRefreshToken } = await import('../services/token-service.js')
+const { policyRegistry } = await import('../services/policy-registry.js')
 const app = new Hono().route('/oauth', oauthRouter).route('/tokens', tokensRouter).onError(errorHandler)
 
 const redirectUri = 'https://client.example.com/callback'
@@ -218,6 +228,9 @@ beforeEach(() => {
   store.secretChecks = 0
   store.ip = '198.51.100.10'
   store.groupRoles = []
+  store.installationGranted = false
+  store.sessionExpiry = null
+  policyRegistry.clearDatabaseLayer()
   vi.mocked(rotateRefreshToken).mockClear()
   register('spa', 'public', null)
   register('portal', 'confidential', `hash:${secret}`)
@@ -412,6 +425,51 @@ describe('refresh_token grant', () => {
   it('identifies a public client by its client_id', async () => {
     expect((await refresh({ client_id: 'spa' })).status).toBe(200)
     expect(vi.mocked(rotateRefreshToken).mock.calls[0]?.[4]).toEqual({ clientAuthenticated: false })
+  })
+})
+
+describe('Agents browser clients', () => {
+  const clientId = 'hivexui-agents--agent-one'
+  const authorization = {
+    clientId, redirectUri, responseType: 'code', codeChallenge: challenge, codeChallengeMethod: 'S256',
+    browserSessionId: 'ops-browser-session', scope: 'openid',
+  }
+
+  beforeEach(() => {
+    register(clientId, 'public', null)
+    clients.get(clientId)!.installationId = 'agent-one'
+    store.sessionExpiry = new Date(Date.now() + 60_000)
+    expect(policyRegistry.replaceDatabaseLayer({ browserPolicies: [{
+      clientId, installationId: 'agent-one', audience: 'hivexui@agent-one', permissions: [],
+    }] })).toEqual([])
+  })
+
+  it('requires an installation grant to issue and redeem a PKCE code', async () => {
+    await expect(createAuthorizationCode('fake-user', authorization)).rejects.toMatchObject({ code: 'ACCESS_DENIED' })
+    expect(codes.size).toBe(0)
+    store.installationGranted = true
+    const { code } = await createAuthorizationCode('fake-user', authorization)
+    store.installationGranted = false
+    const request = { code, client_id: clientId, code_verifier: verifier }
+    expect(await exchange(request)).toMatchObject({ status: 403, body: { error: 'access_denied' } })
+    expect(store.issued).toEqual([])
+    store.installationGranted = true
+    expect(await exchange(request)).toMatchObject({ status: 200, body: { refresh_token: 'fake-refresh' } })
+  })
+
+  it('passes a requested refresh audience only for the installation client', async () => {
+    expect((await refresh({ client_id: clientId, audience: 'hivemem@agent-one' })).status).toBe(200)
+    expect(vi.mocked(rotateRefreshToken).mock.calls[0]?.[4]).toEqual({ clientAuthenticated: false, audience: 'hivemem@agent-one' })
+    expect((await refresh({ client_id: 'spa', audience: 'hivemem@agent-one' })).status).toBe(200)
+    expect(vi.mocked(rotateRefreshToken).mock.calls[1]?.[4]).toEqual({ clientAuthenticated: false })
+  })
+
+  it('accepts only OpenID scopes for an Agent browser authorization', async () => {
+    store.installationGranted = true
+    const request = { ...authorization, scope: 'openid emberfold:context' }
+    await expect(validateAuthorizeRequest(request)).rejects.toMatchObject({ code: 'INVALID_SCOPE' })
+    await expect(createAuthorizationCode('fake-user', request)).rejects.toMatchObject({ code: 'INVALID_SCOPE' })
+    expect(codes.size).toBe(0)
   })
 })
 

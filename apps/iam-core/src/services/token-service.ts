@@ -1,7 +1,8 @@
 import { browserAccessLifetime, browserIssuer, issuerForClient, browserPermissions } from './browser-policies.js'
 import { clientCredentialsPolicy, type ClientCredentialsPolicy } from './client-policies.js'
 import { policyRegistry } from './policy-registry.js'
-import { createLocalJWKSet, SignJWT, jwtVerify, type JWTPayload } from 'jose'
+import { assertLinkedEnrollmentDelegation } from './enrollment-delegation-policy.js'
+import { createLocalJWKSet, decodeJwt, SignJWT, jwtVerify, type JWTPayload } from 'jose'
 import { nanoid } from 'nanoid'
 import { createHash } from 'node:crypto'
 import { sha256Hex } from '@hivemagnus/hive-common/secrets'
@@ -18,7 +19,9 @@ import { logAuditEvent } from './audit-service.js'
 import { isActorClaim } from './actor-claim.js'
 import { userTokenGrants } from './effective-grants.js'
 import { accessTokenCriticalHeaders, expandAccessTokenGrants, signAccessToken } from './access-token-grants.js'
+import { INSTALLATION_CLAIM } from './installation-access.js'
 import { REFRESH_RETRY_GRACE_SECONDS, RefreshGraceStore } from './refresh-grace.js'
+import { installationBrowserAccess, isInstallationBrowserClient, requireInstallationBrowserScope, type InstallationBrowserAccess } from './installation-browser.js'
 import { ApiError } from '../types/index.js'
 import type { TokenPair } from '../types/index.js'
 
@@ -146,7 +149,8 @@ export async function issueTokenPair(
   /** The OAuth scope granted (authorization code, refresh); the tokens carry and keep it. */
   scope?: string,
 ): Promise<TokenPair> {
-  const prepared = await prepareTokenPair(userId, email, username, roles, permissions, sessionId, ipAddress, clientId, userAgent, refreshNotAfter, scope)
+  const installation = isInstallationBrowserClient(clientId) ? await installationBrowserAccess(userId, clientId) : undefined
+  const prepared = await prepareTokenPair(userId, email, username, roles, permissions, sessionId, ipAddress, clientId, userAgent, refreshNotAfter, scope, prisma, installation)
   await prisma.refreshToken.create({ data: prepared.data })
   return prepared.pair
 }
@@ -164,7 +168,9 @@ async function prepareTokenPair(
   refreshNotAfter?: Date,
   scope?: string,
   database: Pick<Prisma.TransactionClient, 'session'> = prisma,
+  installation?: InstallationBrowserAccess,
 ) {
+  if (installation) requireInstallationBrowserScope(scope)
   const privateKey = await getPrivateKey()
   const signingKeyId = await getSigningKeyId()
   const now = Math.floor(Date.now() / 1000)
@@ -173,14 +179,17 @@ async function prepareTokenPair(
   const browserSession = clientId && policyRegistry.browserPolicy(clientId)
     ? await database.session.findUnique({where:{id:sessionId},select:{createdAt:true,stepUpVerifiedAt:true}}) : null
   const authTime = browserSession ? Math.floor((browserSession.stepUpVerifiedAt ?? browserSession.createdAt).getTime()/1000) : undefined
-  const audience = userAudienceForClient(clientId)
+  const audience = installation?.audience ?? userAudienceForClient(clientId)
   const accessToken = await signAccessToken({
     actorType: 'USER',
     ...(authTime !== undefined ? {auth_time:authTime} : {}),
     email,
     username,
-    roles,
-    permissions: clientId ? browserPermissions(clientId, permissions) : permissions,
+    // Product authorization is based on the scoped permissions. Some product roles are
+    // aliases for unrestricted access, so never emit a role name on a scoped browser token.
+    roles: installation ? [] : roles,
+    permissions: installation?.permissions ?? (clientId ? browserPermissions(clientId, permissions) : permissions),
+    ...(installation ? { hive_installation: installation.installationId } : {}),
     sessionId,
     ...(clientId ? { clientId } : {}),
     ...(scope ? { scope } : {}),
@@ -249,6 +258,7 @@ export async function issueClientCredentialsToken(
   scope?: string,
   /** The `audience` the client asked for (one of its grants); its own audience when undefined. */
   audience?: string,
+  installationId?: string,
 ): Promise<string> {
   const privateKey = await getPrivateKey()
   const signingKeyId = await getSigningKeyId()
@@ -257,11 +267,12 @@ export async function issueClientCredentialsToken(
 
   return signAccessToken({
     ...profile.claims,
+    ...(installationId ? { [INSTALLATION_CLAIM]: installationId } : {}),
     sub: clientId,
     iss: issuerForClientCredentials(clientId),
     ...(profile.audience ? { aud: profile.audience } : {}),
     iat: now,
-    exp: now + lifetimeForClientCredentials(clientId, audience),
+    exp: now + Math.min(lifetimeForClientCredentials(clientId, audience), installationId ? 900 : Infinity),
     jti: nanoid(),
   }, privateKey, signingKeyId)
 }
@@ -343,8 +354,33 @@ export async function verifyAccessToken(token: string): Promise<AccessTokenPaylo
     const access = payload as AccessTokenPayload
     if (payload.iss !== expectedIssuer(access, payload)) throw new Error('Access-token issuer does not match its client')
     const browserPolicy = access.clientId ? policyRegistry.browserPolicy(access.clientId) : undefined
-    if (browserPolicy && payload.aud !== browserPolicy.audience) throw new Error('Invalid resource audience')
-    if (access.clientId === 'oathweave-enrollment' && (payload.delegationVersion !== 1 || typeof payload.aud !== 'string' || !policyRegistry.enrollmentDelegationAudiences().includes(payload.aud) || access.actorType !== 'USER' || !access.sessionId || !access.jti || typeof payload.iat !== 'number' || typeof payload.exp !== 'number' || payload.exp <= payload.iat || payload.exp - payload.iat > 60)) throw new Error('Invalid enrollment delegation')
+    if (isInstallationBrowserClient(access.clientId)) {
+      if (access.actorType !== 'USER' || !access.sessionId || payload.act !== undefined || typeof payload.aud !== 'string') {
+        throw new Error('Invalid Agent server browser token')
+      }
+      requireInstallationBrowserScope(typeof payload.scope === 'string' ? payload.scope : undefined)
+      const installation = await installationBrowserAccess(access.sub, access.clientId, payload.aud)
+      if (payload.hive_installation !== installation.installationId) throw new Error('Invalid resource audience')
+      if (!Array.isArray(access.roles) || access.roles.length !== 0 || !Array.isArray(access.permissions) ||
+          access.permissions.some(permission => !installation.permissions.includes(permission))) {
+        throw new Error('Agent server browser permissions changed')
+      }
+    } else if (browserPolicy && payload.aud !== browserPolicy.audience) {
+      throw new Error('Invalid resource audience')
+    }
+    if (access.clientId === 'oathweave-enrollment') {
+      if (payload.delegationVersion !== 1 || typeof payload.aud !== 'string' ||
+        access.actorType !== 'USER' || !access.sessionId || !access.jti ||
+        typeof payload.iat !== 'number' || typeof payload.exp !== 'number' ||
+        payload.exp <= payload.iat || payload.exp - payload.iat > 60) {
+        throw new Error('Invalid enrollment delegation')
+      }
+      if (payload[INSTALLATION_CLAIM] !== undefined || payload.aud.includes('@')) {
+        await assertLinkedEnrollmentDelegation(payload)
+      } else if (!policyRegistry.enrollmentDelegationAudiences().includes(payload.aud)) {
+        throw new Error('Invalid enrollment delegation')
+      }
+    }
     // A delegated token's actor chain must be one Oathweave issues (token-exchange.ts).
     if (payload['act'] !== undefined && !isActorClaim(payload['act'])) throw new Error('Invalid actor claim')
     if (!access.sub || !access.actorType || !Array.isArray(access.roles) || !Array.isArray(access.permissions)) {
@@ -373,6 +409,8 @@ export async function verifyAccessToken(token: string): Promise<AccessTokenPaylo
 export interface RefreshClientContext {
   /** True when the token request authenticated its client with the client's secret. */
   clientAuthenticated?: boolean
+  /** A resource requested by an installation browser client. Other clients keep their original audience. */
+  audience?: string | undefined
 }
 
 function invalidRefreshToken(message = 'Refresh token is invalid or expired'): ApiError {
@@ -421,7 +459,11 @@ async function assertRefreshAllowed(
   clientId: string | undefined,
   context: RefreshClientContext,
   now: Date,
-): Promise<{ user: { id: string; email: string; username: string }; sessionExpiresAt: Date | undefined }> {
+): Promise<{
+  user: { id: string; email: string; username: string }
+  sessionExpiresAt: Date | undefined
+  installation: InstallationBrowserAccess | undefined
+}> {
   // Token binding: the clientId must match if the original token was bound.
   if (existing.clientId && existing.clientId !== clientId) {
     throw new ApiError(401, 'TOKEN_BINDING_MISMATCH', 'Refresh token was issued to a different client')
@@ -465,7 +507,12 @@ async function assertRefreshAllowed(
   if (!user || !user.active) {
     throw new ApiError(401, 'USER_INACTIVE', 'User account is disabled')
   }
-  return { user, sessionExpiresAt }
+  const boundClient = existing.clientId ?? undefined
+  const installation = isInstallationBrowserClient(boundClient)
+    ? await installationBrowserAccess(user.id, boundClient, context.audience)
+    : undefined
+  if (installation && !sessionExpiresAt) throw invalidRefreshToken('Agent server refresh requires a browser session')
+  return { user, sessionExpiresAt, installation }
 }
 
 /**
@@ -489,10 +536,21 @@ async function successorForRetry(
   })
   // Once the successor has been used or revoked the client has moved on: this is a replay.
   if (!successor || successor.revokedAt || successor.expiresAt <= now) return null
-  try {
-    await assertRefreshAllowed(existing, clientId, context, now)
-  } catch {
-    return null
+  // A cross-resource request cannot receive a previous response for another audience. The
+  // browser must serialize rotations and use its current credential for the next product.
+  if (isInstallationBrowserClient(existing.clientId ?? undefined)) {
+    const { installation } = await assertRefreshAllowed(existing, clientId, context, now)
+    const issued = decodeJwt(pair.accessToken)
+    if (!installation || issued.aud !== installation.audience ||
+        !Array.isArray(issued.permissions) || issued.permissions.some(permission => !installation.permissions.includes(permission))) {
+      throw invalidRefreshToken('Use the current refresh token to select a different Agent server resource')
+    }
+  } else {
+    try {
+      await assertRefreshAllowed(existing, clientId, context, now)
+    } catch {
+      return null
+    }
   }
   await logAuditEvent({
     eventType: 'token.refresh_retry',
@@ -520,6 +578,7 @@ export async function rotateRefreshToken(
   const existing = await prisma.refreshToken.findUnique({ where: { tokenHash: hash } })
   if (!existing) throw invalidRefreshToken()
   if (existing.revokedAt) {
+    if (isInstallationBrowserClient(existing.clientId ?? undefined)) await assertRefreshAllowed(existing, clientId, context, now)
     const retried = await successorForRetry(rawToken, existing, clientId, context, now)
     if (retried) return retried
     await revokeReplayedRefreshSession(existing, ipAddress)
@@ -529,12 +588,12 @@ export async function rotateRefreshToken(
 
   // Every check runs before the token is consumed, so a request that fails one of them (another
   // client's id, a missing client secret) does not burn the rightful holder's token.
-  const { user, sessionExpiresAt } = await assertRefreshAllowed(existing, clientId, context, now)
-  const { roles, permissions } = await userTokenGrants(user.id)
-  // Use the stored client binding. A caller cannot pick the audience of the successor.
+  const { user, sessionExpiresAt, installation } = await assertRefreshAllowed(existing, clientId, context, now)
+  const { roles, permissions } = installation ? { roles: [], permissions: [] } : await userTokenGrants(user.id)
+  // Use the stored client binding and, for an installation, its freshly checked resource grant.
   const prepare = (sessionId: string, database?: Pick<Prisma.TransactionClient, 'session'>) => prepareTokenPair(
     user.id, user.email, user.username, roles, permissions, sessionId,
-    ipAddress, existing.clientId ?? undefined, userAgent, sessionExpiresAt, existing.scope ?? undefined, database,
+    ipAddress, existing.clientId ?? undefined, userAgent, sessionExpiresAt, existing.scope ?? undefined, database, installation,
   )
   // Existing sessions can sign before opening a transaction. An orphaned legacy credential
   // gets its real session inside the transaction, so any signing failure rolls consumption back.

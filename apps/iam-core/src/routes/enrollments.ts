@@ -5,7 +5,7 @@ import { requireRecentSession } from '../middleware/recent-session.js'
 import { EnrollmentLifecycleSchema, EnrollmentRequestSchema } from '../schemas/enrollments.js'
 import { parseBody } from '../utils/validate.js'
 import { assertMayAssignRoles, assertMayManageServiceAccount, resolveActor } from '../services/privilege-guard.js'
-import { enrollmentSettings, enrollmentConfigurations, type EnrollmentSettings, enrollmentStore, enrollmentWrite, runEnrollment, acknowledgeEnrollment } from '../services/enrollment-runtime.js'
+import { resolveEnrollmentSettings, enrollmentInstallationIds, type EnrollmentSettings, enrollmentStore, enrollmentWrite, runEnrollment, acknowledgeEnrollment } from '../services/enrollment-runtime.js'
 import { logAuditEvent } from '../services/audit-service.js'
 import { ApiError } from '../types/index.js'
 
@@ -14,16 +14,16 @@ enrollmentsRouter.use('*', authMiddleware)
 enrollmentsRouter.use('*', async (c, next) => {
   c.header('Cache-Control','no-store')
   if (!c.req.path.endsWith('/enrollments/installations')) {
-    const settings = enrollmentSettings(c.req.query('installationId'),c.get('principal').sub)
+    const settings = await resolveEnrollmentSettings(c.req.query('installationId'), c.get('principal').sub)
     if (!settings) throw new ApiError(503,'ENROLLMENT_UNCONFIGURED','This authority has no configured product enrollment APIs')
     c.set('enrollment',settings)
   }
   await next()
 })
-enrollmentsRouter.get('/installations',requirePermission('iam:sa:read'),c => c.json({ installations: Object.values(enrollmentConfigurations()).filter(settings=>!settings.operatorSubjects || settings.operatorSubjects.includes(c.get('principal').sub)).map(settings=>settings.installationId) }))
+enrollmentsRouter.get('/installations',requirePermission('iam:sa:read'),async c => c.json({ installations: await enrollmentInstallationIds(c.get('principal').sub) }))
 enrollmentsRouter.get('/', requirePermission('iam:sa:read'), c => {
   const store = enrollmentStore(c.get('enrollment')), principal = c.get('principal')
-  return c.json({ installationId: store.installationId, data: store.list().map(enrollment => {
+  return c.json({ installationId: c.get('enrollment').installationId, data: store.list().map(enrollment => {
     let policy: Record<string, unknown> = {}; try { policy = JSON.parse(enrollment.requestJson) as Record<string, unknown> } catch { /* Imported malformed policies stay review-only. */ }
     const identifiers = { iamServiceAccountId: enrollment.iamId, routerClientKeyId: enrollment.routerKeyId, memoryAgentId: enrollment.memoryId }
     return { id: enrollment.actorId, kind: 'service-account', label: typeof policy.displayName === 'string' ? policy.displayName : enrollment.actorId, status: enrollment.status === 'contained' ? 'inactive' : 'active', sources: Object.entries(identifiers).filter(([, id]) => id).map(([key]) => ({ iamServiceAccountId: 'iam', routerClientKeyId: 'router', memoryAgentId: 'memory' })[key]), identifiers, capabilities: enrollment.ownerId === principal.sub ? ['credential:rotate', 'credential:disable'] : [], linkedResourceCount: Object.values(identifiers).filter(Boolean).length, lastActivityAt: null, enrollmentStatus: enrollment.status, credentialExpiresAt: enrollment.credentialExpiresAt ? new Date(enrollment.credentialExpiresAt).toISOString() : null, latestOperation: enrollment.ownerId === principal.sub ? store.latest(enrollment.actorId) : null, legacyReceiptAvailable: enrollment.ownerId === principal.sub && !!enrollment.encryptedSecrets && (enrollment.receiptExpiresAt ?? 0) > Date.now() }

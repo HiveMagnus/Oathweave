@@ -1,3 +1,4 @@
+import { LINK_HEADERS, LINKED_INSTALLATION_STATUSES } from '@hivemagnus/hive-common/link'
 import { z, type ZodType } from 'zod'
 import { BrowserOpenIdConfigurationSchema } from '../schemas/discovery.js'
 import * as browserContracts from '../schemas/browser-contracts.js'
@@ -163,6 +164,7 @@ export function buildOpenApiSpec() {
     { name: 'Audit', description: 'Audit log querying, streaming, and export' },
     { name: 'Password Policy', description: 'Password policy configuration' },
     { name: 'Keys', description: 'Key store: signing keys and their public keys, read-only' },
+    { name: 'Installations', description: 'Tenant directory, Agent server join and link lifecycle' },
   ]
 
   const componentSchemas: Record<string, unknown> = {
@@ -511,9 +513,9 @@ export function buildOpenApiSpec() {
         tags: ['Auth'],
         operationId: 'oauthToken',
         summary:
-          'Exchange a one-use authorization code with PKCE. Suite browser clients receive no refresh token.',
+          'Exchange a one-use authorization code with PKCE or rotate a client-bound refresh token.',
         description:
-          'An authorization_code exchange is always bound to the client the code was issued to. A confidential client must authenticate with its client secret (client_secret in the body, or HTTP Basic) and, when it started the flow with a PKCE challenge, also send the code_verifier. A public client has no secret: it must have started the flow with an S256 code_challenge and must send the matching code_verifier. A missing, unknown or wrong client credential answers 401 invalid_client; a missing or wrong code_verifier, a code issued to another client and a used or expired code answer 400 invalid_grant. With HTTP Basic (client_secret_basic) the form-URL-encoded username is the client_id, and a body client_id must match it. A refresh_token request from a confidential client must authenticate the same way; refresh is refused after the session\'s hard expiry, and presenting an already-rotated refresh token revokes its session. Failed client authentications are counted per address: past the ceiling the endpoint answers 429 before verifying any secret. A client_credentials request may name one of the audiences the client is granted in audience: the token is addressed to it and carries that grant\'s permissions and lifetime. Without audience the token is for the client\'s own configured audience (or its only stored grant). An audience the client was not granted answers 400 invalid_target, as does a request without audience from a client that has several stored grants and no configured audience. Token exchange (RFC 8693, grant_type urn:ietf:params:oauth:grant-type:token-exchange) needs an authenticated confidential client with that grant and a token-exchange policy (an IAM_TOKEN_EXCHANGE_POLICIES entry or a stored one). subject_token_type is urn:ietf:params:oauth:token-type:access_token (a person\'s token issued to the client or addressed to one of its subjectAudiences) or, when the policy lists refresh_token in subjectTokenTypes, urn:ietf:params:oauth:token-type:refresh_token (live, issued to this client, not rotated by the exchange); id_token, jwt, saml1 and saml2 are refused with invalid_request and the reason. audience is required and must be one the policy names (else invalid_target); scope narrows the policy\'s permissions to those the person still holds (none left: invalid_scope). An optional actor_token (a machine client\'s client_credentials token, actor_token_type urn:ietf:params:oauth:token-type:access_token) that the policy lists in the audience\'s actors makes that client the current actor: act {sub: actor, act: {sub: caller}}. The response has access_token, issued_token_type urn:ietf:params:oauth:token-type:access_token, token_type Bearer, expires_in (at most the policy lifetime and never past the subject or actor token) and scope, and never a refresh token. A delegated token (one with act) is refused as subject or actor. A subject_token or actor_token that is invalid, expired, revoked or not acceptable under the policy answers 400 invalid_request (RFC 8693 section 2.2.2), naming the token. Every exchange is audited, granted or refused.',
+          'An authorization_code exchange is always bound to the client the code was issued to. A confidential client must authenticate with its client secret (client_secret in the body, or HTTP Basic) and, when it started the flow with a PKCE challenge, also send the code_verifier. A public client has no secret: it must have started the flow with an S256 code_challenge and must send the matching code_verifier. A missing, unknown or wrong client credential answers 401 invalid_client; a missing or wrong code_verifier, a code issued to another client and a used or expired code answer 400 invalid_grant. With HTTP Basic (client_secret_basic) the form-URL-encoded username is the client_id, and a body client_id must match it. An Agent server browser client may use its live session-bound refresh token and request one advertised product audience for its installation. Other HiveXUI browser clients remain code-only. A refresh_token request from a confidential client must authenticate the same way; refresh is refused after the session\'s hard expiry, and presenting an already-rotated refresh token revokes its session. Failed client authentications are counted per address: past the ceiling the endpoint answers 429 before verifying any secret. A client_credentials request may name one of the audiences the client is granted in audience: the token is addressed to it and carries that grant\'s permissions and lifetime. Without audience the token is for the client\'s own configured audience (or its only stored grant). An audience the client was not granted answers 400 invalid_target, as does a request without audience from a client that has several stored grants and no configured audience. Token exchange (RFC 8693, grant_type urn:ietf:params:oauth:grant-type:token-exchange) needs an authenticated confidential client with that grant and a token-exchange policy (an IAM_TOKEN_EXCHANGE_POLICIES entry or a stored one). subject_token_type is urn:ietf:params:oauth:token-type:access_token (a person\'s token issued to the client or addressed to one of its subjectAudiences) or, when the policy lists refresh_token in subjectTokenTypes, urn:ietf:params:oauth:token-type:refresh_token (live, issued to this client, not rotated by the exchange); id_token, jwt, saml1 and saml2 are refused with invalid_request and the reason. audience is required and must be one the policy names (else invalid_target); scope narrows the policy\'s permissions to those the person still holds (none left: invalid_scope). An optional actor_token (a machine client\'s client_credentials token, actor_token_type urn:ietf:params:oauth:token-type:access_token) that the policy lists in the audience\'s actors makes that client the current actor: act {sub: actor, act: {sub: caller}}. The response has access_token, issued_token_type urn:ietf:params:oauth:token-type:access_token, token_type Bearer, expires_in (at most the policy lifetime and never past the subject or actor token) and scope, and never a refresh token. A delegated token (one with act) is refused as subject or actor. A subject_token or actor_token that is invalid, expired, revoked or not acceptable under the policy answers 400 invalid_request (RFC 8693 section 2.2.2), naming the token. Every exchange is audited, granted or refused.',
         security: [],
         requestBody: {
           required: true,
@@ -1607,6 +1609,95 @@ export function buildOpenApiSpec() {
   paths['/api/v1/enrollments/{actorId}/receipt'] = Object.fromEntries(['get','delete'].map(method => [method, { tags: ['Service Accounts'], summary: method === 'get' ? 'Recover an explicitly migrated legacy enrollment receipt before its original expiry' : 'Acknowledge an owned legacy enrollment receipt', security: [{ BearerAuth: [] }], parameters: [pp('actorId','Explicit migrated actor ID')], responses: { ...success(method === 'get' ? ref('LegacyEnrollmentReceipt') : { type: 'object' }), 401: err401, 403: err403, 410: { description: 'Original legacy receipt expired or acknowledged' } } }]))
   paths['/api/v1/enrollments/installations'] = { get: { tags: ['Service Accounts'], summary: 'List only explicitly authorized installation namespace identifiers; no endpoint configuration is exposed', security: [{ BearerAuth: [] }], responses: { ...success(ref('EnrollmentInstallations')), 401: err401, 403: err403 } } }
   for (const [path,item] of Object.entries(paths)) if (path.startsWith('/api/v1/enrollments') && path !== '/api/v1/enrollments/installations') for (const operation of Object.values(item as Record<string,{parameters?:unknown[]}>)) operation.parameters = [...(operation.parameters ?? []), qp('installationId','Exact installation namespace; mandatory when this authority coordinates multiple installations',false,{type:'string',pattern:'^[a-z0-9][a-z0-9-]{0,63}$'})]
+  const installationBase = '/api/v1/installations'
+  const agentId = pp('id', 'Agent server ID')
+  const installationTags = ['Installations']
+  const installationSecurity = [{ BearerAuth: [] }]
+  const signedLink = Object.values(LINK_HEADERS).map(name => ({
+    name, in: 'header', required: true, schema: { type: 'string' },
+  }))
+  const proof = z.strictObject({ timestamp: z.string(), nonce: z.string(), signature: z.string() })
+  const textMap = z.record(z.string(), z.string())
+  const linkedInstallation = zod(z.object({
+    id: z.string(), kind: z.literal('agents'), origin: z.url(), ca: z.string(), status: z.enum(LINKED_INSTALLATION_STATUSES),
+    products: z.array(z.string()), keyId: z.string(), keyFingerprint: z.string(), linkProtocol: z.number().int(),
+    registryRecordId: z.string(), createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(),
+  }))
+  const inputSchema = (schema: ZodType) => ({ required: true, content: { 'application/json': { schema: zod(schema) } } })
+  const linkedResult = { ...success(linkedInstallation), 400: err400, 401: err401, 403: err403, 404: err404, 409: err409 }
+
+  paths[installationBase] = { get: {
+    tags: installationTags, summary: 'List the tenant’s Agent server links', security: installationSecurity,
+    parameters: [qp('status', 'Optional link status', false, { type: 'string', enum: LINKED_INSTALLATION_STATUSES }),
+      qp('cursor', 'Continue after this Agent server ID', false)],
+    responses: { ...success({ type: 'object', required: ['data', 'nextCursor'], properties: {
+      data: { type: 'array', items: linkedInstallation }, nextCursor: { type: 'string', nullable: true },
+    } }), 400: err400, 401: err401, 403: err403 },
+  } }
+  paths[installationBase + '/join-tokens'] = { post: {
+    tags: installationTags, summary: 'Issue a single-use Agent server join token to a recent Ops operator',
+    security: installationSecurity, responses: { ...created(zod(z.object({ token: z.string(), expiresAt: z.iso.datetime() }))),
+      401: err401, 403: err403, 503: { description: 'Agent server linking is unconfigured' } },
+  } }
+  paths[installationBase + '/join'] = { post: {
+    tags: installationTags, summary: 'Submit a signed join request for operator approval',
+    requestBody: inputSchema(z.strictObject({
+      linkProtocol: z.literal(1), token: z.string(), serverId: z.string(), origin: z.url(), publicKey: z.string(),
+      products: z.array(z.string()), ca: z.string(), clientSecretHashes: textMap, proof,
+    })),
+    responses: { 202: { description: 'The Agent server is pending operator approval', content: { 'application/json': { schema: linkedInstallation } } },
+      400: err400, 401: err401, 409: err409, 429: err429 },
+  } }
+  for (const action of ['approve', 'suspend', 'resume', 'revoke']) paths[`${installationBase}/{id}/${action}`] = { post: {
+    tags: installationTags, summary: `${action} an Agent server link as a recent Ops operator`,
+    parameters: [agentId], security: installationSecurity,
+    ...(action === 'approve' ? { requestBody: inputSchema(z.strictObject({ keyFingerprint: z.string().max(64) })) } : {}),
+    responses: linkedResult,
+  } }
+  paths[installationBase + '/self'] = { get: {
+    tags: installationTags, summary: 'Read this active Agent server’s signed link document', parameters: signedLink,
+    responses: { ...success(zod(z.object({
+      linkProtocol: z.literal(1), serverId: z.string(), issuer: z.url(), endpoints: textMap, audiences: textMap, clientIds: textMap,
+      registry: z.object({ recordId: z.string(), url: z.url().optional() }),
+    }))), 400: err400, 401: err401 },
+  } }
+  paths[installationBase + '/self/registry-token'] = { post: {
+    tags: installationTags, summary: 'Issue a scoped Registry writer token to the signed active Agent server', parameters: signedLink,
+    responses: { ...success(zod(z.object({ access_token: z.string(), token_type: z.literal('Bearer'), expires_in: z.number().int() }))), 400: err400, 401: err401 },
+  } }
+  paths[installationBase + '/self/rotate-key'] = { post: {
+    tags: installationTags, summary: 'Rotate the signed Agent server link key with proof of the new key', parameters: signedLink,
+    requestBody: inputSchema(z.strictObject({ publicKey: z.string(), proof })), responses: linkedResult,
+  } }
+  paths[installationBase + '/self/rotate-secret'] = { post: {
+    tags: installationTags, summary: 'Rotate one Agent product credential by hash', parameters: signedLink,
+    requestBody: inputSchema(z.strictObject({ product: z.string(), sha256: z.string().regex(/^[a-f0-9]{64}$/) })),
+    responses: { 204: { description: 'Product secret hash updated' }, 400: err400, 401: err401, 409: err409 },
+  } }
+  paths[installationBase + '/self/leave'] = { post: {
+    tags: installationTags, summary: 'Retire the signed Agent server link', parameters: signedLink,
+    responses: { 204: { description: 'Agent server link retired' }, 401: err401, 409: err409 },
+  } }
+  const roleAssignment = z.strictObject({ userId: z.string(), roleId: z.string() })
+  const accessMode = z.enum(['explicit', 'tenant-wide'])
+  paths[installationBase + '/{id}/roles'] = {
+    get: { tags: installationTags, summary: 'List role assignments for one Agent server', security: installationSecurity,
+      parameters: [agentId, qp('cursor', 'Continue after this assignment cursor', false)],
+      responses: { ...success(zod(z.object({ accessMode, assignments: z.array(roleAssignment), nextCursor: z.string().nullable() }))), 401: err401, 403: err403, 404: err404 } },
+    put: { tags: installationTags, summary: 'Assign an existing role within one Agent server', security: installationSecurity,
+      parameters: [agentId], requestBody: inputSchema(roleAssignment), responses: { 204: { description: 'Assignment now exists' }, 400: err400, 401: err401, 403: err403, 404: err404 } },
+  }
+  paths[installationBase + '/{id}/roles/{userId}/{roleId}'] = { delete: {
+    tags: installationTags, summary: 'Remove one Agent server role assignment', security: installationSecurity,
+    parameters: [agentId, pp('userId', 'User ID'), pp('roleId', 'Role ID')],
+    responses: { 204: { description: 'Assignment removed' }, 400: err400, 401: err401, 403: err403 },
+  } }
+  paths[installationBase + '/{id}/access-mode'] = { put: {
+    tags: installationTags, summary: 'Set explicit access or preserve tenant-wide grants during a conversion', security: installationSecurity,
+    parameters: [agentId], requestBody: inputSchema(z.strictObject({ accessMode })),
+    responses: { 204: { description: 'Installation access mode updated' }, 400: err400, 401: err401, 403: err403, 404: err404 },
+  } }
+
   const oauthForm = (properties: Record<string, unknown>, required: string[]) => ({
     required: true,
     content: { 'application/x-www-form-urlencoded': { schema: { type: 'object', properties, required } } },
