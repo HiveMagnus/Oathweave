@@ -549,3 +549,62 @@ model SigningKeyVersion {
   @@unique([keyId, version])
   @@map("signing_key_versions")
 }
+
+// ─── Run-time policies ─────────────────────────────────────────────────────
+// The database layer of the policy registry (services/policy-registry.ts). It sits on top of the
+// environment layer (IAM_MACHINE_CLIENT_POLICIES, IAM_BROWSER_CLIENT_POLICIES,
+// IAM_TOKEN_EXCHANGE_POLICIES), which wins wherever both name the same thing, and it is read
+// without a restart. A row with an `installationId` belongs to one linked installation and is
+// held to the installation guard: no `iam:*` permission, and no audience other than
+// `<product>@<installationId>` or `hive-registry`. No relation to `clients`: like an
+// environment policy, a row may exist before its client does.
+
+// One audience a machine client may request with client_credentials (`audience` form field).
+model MachineClientAudienceGrant {
+  id              String   @id @default(cuid())
+  clientId        String
+  audience        String
+  permissions     String   @default("[]") // JSON array of permission strings
+  lifetimeSeconds Int      @default(900)
+  issuer          String   @default("native") // "native" | "browser"
+  installationId  String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([clientId, audience])
+  @@index([installationId])
+  @@map("machine_client_audience_grants")
+}
+
+// The audience and permission ceiling of one public browser client.
+model BrowserClientPolicy {
+  clientId       String   @id
+  audience       String
+  permissions    String   @default("[]") // JSON array of permission strings
+  installationId String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([installationId])
+  @@map("browser_client_policies")
+}
+
+// One audience a client may mint delegated tokens for by token exchange (RFC 8693), with the
+// subject tokens it accepts for that audience.
+model TokenExchangePolicy {
+  id                String   @id @default(cuid())
+  clientId          String
+  audience          String
+  permissions       String   // JSON array of permission strings
+  lifetimeSeconds   Int      @default(300)
+  actors            String   @default("[]") // JSON array of machine client ids
+  subjectAudiences  String   @default("[]") // JSON array of audiences
+  subjectTokenTypes String   @default("[\"access_token\"]") // JSON array: access_token, refresh_token
+  installationId    String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([clientId, audience])
+  @@index([installationId])
+  @@map("token_exchange_policies")
+}

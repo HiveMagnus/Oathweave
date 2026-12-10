@@ -42,3 +42,69 @@ it('refuses a client_credentials token whose issuer is not the one its policy se
   await expect(verifyAccessToken(await forged('fixture-studio', 'native-identity'))).rejects.toThrow(/issuer/)
   await expect(verifyAccessToken(await forged('fixture-native', 'https://identity.example.com'))).rejects.toThrow(/issuer/)
 })
+
+it('leaves a token asked for without an audience exactly as it was, whatever is stored', async () => {
+  const { policyRegistry } = await import('./policy-registry.js')
+  const claimsOf = async () => {
+    const { iat, exp, jti, ...claims } = decodeJwt(await issueClientCredentialsToken('fixture-native', 'Fixture native', 'fixture-api:read fixture-memory:read'))
+    return { claims, lifetime: Number(exp) - Number(iat), jti: typeof jti }
+  }
+  const before = await claimsOf()
+  expect(before).toEqual({
+    claims: { actorType: 'SERVICE_ACCOUNT', clientId: 'fixture-native', clientName: 'Fixture native', token_type: 'access', scope: 'fixture-api:read fixture-memory:read', roles: [], permissions: ['fixture-api:read'], sub: 'fixture-native', iss: 'native-identity', aud: 'fixture-api' },
+    lifetime: 900,
+    jti: 'string',
+  })
+  try {
+    expect(policyRegistry.replaceDatabaseLayer({ machineGrants: [{ clientId: 'fixture-native', audience: 'fixture-memory@alpha', permissions: ['fixture-memory:read'], lifetimeSeconds: 120, installationId: 'alpha' }] })).toEqual([])
+    expect(await claimsOf()).toEqual(before)
+    // Naming its own audience changes nothing either.
+    const named = decodeJwt(await issueClientCredentialsToken('fixture-native', 'Fixture native', 'fixture-api:read fixture-memory:read', 'fixture-api'))
+    expect(named).toMatchObject(before.claims)
+    expect(Number(named.exp) - Number(named.iat)).toBe(900)
+  } finally {
+    policyRegistry.clearDatabaseLayer()
+  }
+})
+
+it('issues a token for a stored audience grant on the issuer of its client, and verifies it', async () => {
+  const { policyRegistry } = await import('./policy-registry.js')
+  try {
+    expect(policyRegistry.replaceDatabaseLayer({
+      machineGrants: [
+        { clientId: 'fixture-native', audience: 'fixture-memory@alpha', permissions: ['fixture-memory:read'], lifetimeSeconds: 120, installationId: 'alpha' },
+        { clientId: 'fixture-studio', audience: 'fixture-memory@alpha', permissions: ['fixture-memory:act'], issuer: 'browser', installationId: 'alpha' },
+        // A client with no machine policy in the environment, on the browser issuer by its grant.
+        { clientId: 'fixture-stored', audience: 'fixture-memory@alpha', permissions: ['fixture-memory:read'], issuer: 'browser', installationId: 'alpha' },
+      ],
+    })).toEqual([])
+
+    const native = await issueClientCredentialsToken('fixture-native', 'Fixture native', 'fixture-api:read fixture-memory:read', 'fixture-memory@alpha')
+    const claims = decodeJwt(native)
+    // The permissions of that grant only: the client's own audience lends it nothing.
+    expect(claims).toMatchObject({ iss: 'native-identity', aud: 'fixture-memory@alpha', sub: 'fixture-native', clientId: 'fixture-native', actorType: 'SERVICE_ACCOUNT', permissions: ['fixture-memory:read'] })
+    expect(Number(claims.exp) - Number(claims.iat)).toBe(120)
+    expect(await verifyAccessToken(native)).toMatchObject({ clientId: 'fixture-native', aud: 'fixture-memory@alpha' })
+
+    const studio = await issueClientCredentialsToken('fixture-studio', 'Fixture studio', 'fixture-resource:act fixture-memory:act', 'fixture-memory@alpha')
+    expect(decodeJwt(studio)).toMatchObject({ iss: 'https://identity.example.com', aud: 'fixture-memory@alpha', permissions: ['fixture-memory:act'] })
+    expect(await verifyAccessToken(studio)).toMatchObject({ clientId: 'fixture-studio' })
+
+    expect(issuerForClientCredentials('fixture-stored')).toBe('https://identity.example.com')
+    const stored = await issueClientCredentialsToken('fixture-stored', 'Fixture stored', 'fixture-memory:read')
+    expect(decodeJwt(stored)).toMatchObject({ iss: 'https://identity.example.com', aud: 'fixture-memory@alpha', permissions: ['fixture-memory:read'] })
+    expect(await verifyAccessToken(stored)).toMatchObject({ clientId: 'fixture-stored' })
+
+    // No grant, no token; and nothing is signed for an audience that was not granted.
+    await expect(issueClientCredentialsToken('fixture-native', 'Fixture native', 'fixture-memory:read', 'fixture-memory@beta')).rejects.toMatchObject({ code: 'INVALID_TARGET' })
+    await expect(issueClientCredentialsToken('unlisted-client', 'Unlisted', undefined, 'fixture-api')).rejects.toMatchObject({ code: 'INVALID_TARGET' })
+
+    // Once the grant is gone the client is on the native issuer again, so its old token no longer verifies.
+    policyRegistry.clearDatabaseLayer()
+    expect(issuerForClientCredentials('fixture-stored')).toBe('native-identity')
+    await expect(verifyAccessToken(stored)).rejects.toThrow(/issuer/)
+    expect(await verifyAccessToken(native)).toMatchObject({ clientId: 'fixture-native' })
+  } finally {
+    policyRegistry.clearDatabaseLayer()
+  }
+})

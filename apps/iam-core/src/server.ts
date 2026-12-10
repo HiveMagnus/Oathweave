@@ -1,4 +1,5 @@
-import { browserClientPolicies, browserIssuedMachineClients, issuerForClient } from './services/browser-policies.js'
+import { issuerForClient } from './services/browser-policies.js'
+import { policyRegistry } from './services/policy-registry.js'
 import { establishBrowserSession, browserPrincipal, clearBrowserSession } from './middleware/browser-session.js'
 import { maintenanceActive } from './release/runtime.js'
 import { Hono } from 'hono'
@@ -49,7 +50,9 @@ export function issuerDiscoveryPaths(issuer: string): string[] {
 
 export function createApp(): Hono {
   if (Object.keys(enrollmentConfigurations()).length) issuerForClient('oathweave-enrollment', env.JWT_ISSUER)
-  for (const clientId of [...Object.keys(browserClientPolicies), ...browserIssuedMachineClients()]) issuerForClient(clientId, env.JWT_ISSUER)
+  // The environment's policies only: a stored policy is checked when it is written, and one
+  // that no longer fits the configuration must not stop the server.
+  for (const clientId of [...policyRegistry.environmentBrowserClientIds(), ...policyRegistry.environmentBrowserIssuedMachineClients()]) issuerForClient(clientId, env.JWT_ISSUER)
   const app = new Hono()
   app.use('*',async(c,next)=>{if(maintenanceActive(new URL(c.req.url).pathname))return c.json({error:'Hive is undergoing maintenance'},503);await next();return undefined})
 

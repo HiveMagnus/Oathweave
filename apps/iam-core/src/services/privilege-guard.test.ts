@@ -299,6 +299,32 @@ describe('privilege guard: clients', () => {
     }
   })
 
+  it('judges stored policies like configured ones: exchange parties, and the permissions of every granted audience', async () => {
+    const { policyRegistry } = await import('./policy-registry.js')
+    try {
+      expect(policyRegistry.replaceDatabaseLayer({
+        tokenExchangeGrants: [{ clientId: 'stored-exchanger', audience: 'downstream@alpha', permissions: ['downstream:read'], actors: ['stored-runner'], installationId: 'alpha' }],
+        machineGrants: [
+          { clientId: 'stored-machine', audience: 'downstream@alpha', permissions: ['downstream:read'], installationId: 'alpha' },
+          { clientId: 'stored-machine', audience: 'archive', permissions: ['archive:write'] },
+        ],
+      })).toEqual([])
+      const reader = { userId: 'x', unrestricted: false, permissions: new Set(['downstream:read']) }
+      await expectEscalation(() => guard.assertMayManageClient(reader, { name: 'stored-exchanger', grantTypes: '["client_credentials"]' }, 'change this client'))
+      await expectEscalation(() => guard.assertMayManageClient(reader, { id: 'stored-runner', name: 'Runner', grantTypes: '["client_credentials"]' }, 'rotate this client\'s secret'))
+      // One of its audiences carries a permission the actor does not hold.
+      await expectEscalation(() => guard.assertMayManageClient(reader, { name: 'stored-machine', grantTypes: '["client_credentials"]' }, 'rotate this client\'s secret'))
+      await expectEscalation(() => guard.assertMayManageClient(reader, { id: 'stored-machine', name: 'Stored machine', grantTypes: '["client_credentials"]' }, 'rotate this client\'s secret'))
+      const both = { userId: 'y', unrestricted: false, permissions: new Set(['downstream:read', 'archive:write']) }
+      expect(() => guard.assertMayManageClient(both, { id: 'stored-machine', name: 'Stored machine', grantTypes: '["client_credentials"]' }, 'rotate this client\'s secret')).not.toThrow()
+      policyRegistry.clearDatabaseLayer()
+      expect(() => guard.assertMayManageClient(reader, { name: 'stored-exchanger', grantTypes: '["client_credentials"]' }, 'change this client')).not.toThrow()
+      expect(() => guard.assertMayManageClient(reader, { id: 'stored-machine', name: 'Stored machine', grantTypes: '["client_credentials"]' }, 'rotate this client\'s secret')).not.toThrow()
+    } finally {
+      policyRegistry.clearDatabaseLayer()
+    }
+  })
+
   it('lets an actor manage a machine client whose permissions they hold', async () => {
     const auditor = { userId: 'x', unrestricted: false, permissions: new Set(['iam:audit:read', 'router:security-events:read']) }
     expect(() => guard.assertMayManageClient(auditor, { name: 'security-exporter', grantTypes: '["client_credentials"]' }, 'rotate this client\'s secret')).not.toThrow()

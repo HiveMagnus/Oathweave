@@ -63,6 +63,48 @@ An authorization-code exchange (`POST /api/v1/oauth/token`) is always bound to i
 
 Additional machine clients can be given an audience, permission allowlist and token lifetime through `IAM_MACHINE_CLIENT_POLICIES` (JSON). The built-in client IDs above cannot be overridden there.
 
+### Run-time policies
+
+Machine-client, browser-client and token-exchange policies come from two layers, read through one
+policy registry (`apps/iam-core/src/services/policy-registry.ts`):
+
+1. **The environment layer**: the built-in policies, `IAM_MACHINE_CLIENT_POLICIES`,
+   `IAM_BROWSER_CLIENT_POLICIES` and `IAM_TOKEN_EXCHANGE_POLICIES`. It is read once at start, as
+   before, and wins wherever both layers name the same thing.
+2. **The database layer**: the tables `machine_client_audience_grants`, `browser_client_policies`
+   and `token_exchange_policies`. A row takes effect without a restart. No HTTP route writes these
+   tables yet; `apps/iam-core/src/services/policy-store.ts` is the internal write service. All
+   three tables are empty unless something writes to them, and with empty tables every token is
+   what the environment layer alone would issue.
+
+What the database layer can add, and what it cannot change:
+
+- **More audiences for a machine client.** The client-credentials grant honours the `audience`
+  form field: the token is addressed to that audience and carries only that grant's permissions
+  and lifetime. Without the field a client gets its environment audience as before, or its only
+  stored grant if it has no environment policy. A client with several stored grants and no
+  environment policy must name one. A request for an audience the client was not granted answers
+  `400 invalid_target` and is audited (`oauth.client_credentials_refused`). A stored grant cannot
+  redefine the audience an environment policy sets, cannot change the client's issuer, and cannot
+  extend a built-in client.
+- **Browser clients the environment does not name** (`hivexui-…`), with an audience and a
+  permission ceiling.
+- **More token-exchange audiences for a client**, each with its own accepted subject audiences and
+  subject token types. A client still needs the token-exchange grant on its record.
+
+**The installation guard.** A row with an `installationId` belongs to one linked installation.
+Such a row can never carry an `iam:*` permission, and never an audience other than
+`<product>@<installationId>` or `hive-registry` (for token exchange this covers the accepted
+subject audiences too). The guard runs when a row is written and again every time the layer is
+loaded, so a row that reaches a table some other way grants nothing; it is logged once and
+ignored. A row is changed or removed only by its owner. Rows without an `installationId` belong to
+this server and are not subject to the guard. Environment policies are not subject to it either.
+
+The server loads the database layer at start and reloads it after every write and every 30
+seconds. If the tables cannot be read, the environment layer alone stays in force. A token issued
+for a stored grant stays valid until it expires (at most the grant's lifetime) after the grant is
+removed.
+
 A client_credentials token carries the native `JWT_ISSUER`. A policy with `"issuer":"browser"` issues
 that client's tokens on `IAM_BROWSER_ISSUER` instead (startup requires it to be an HTTPS issuer). Use it
 for a service whose resource also verifies people on the browser issuer and relates the two, such as a

@@ -25,7 +25,8 @@ import { authenticateTokenClient } from '../services/oauth-service.js'
 import { CLIENT_AUTH_FAILURE_WINDOW_MS, clientEndpointRateLimit } from '../services/client-auth-guard.js'
 import { introspectForClient, revokeForClient, tokenClientAuthority } from '../services/token-introspection.js'
 import { revokeSession } from '../services/session-service.js'
-import { browserClientPolicies, issuerForClient } from '../services/browser-policies.js'
+import { issuerForClient } from '../services/browser-policies.js'
+import { policyRegistry } from '../services/policy-registry.js'
 import { browserAuthorization, browserPrincipal, clearBrowserSessionCookie } from '../middleware/browser-session.js'
 import { parsePermissionList } from '../services/effective-grants.js'
 import { extractBasicCredentials } from './oauth.js'
@@ -129,7 +130,7 @@ oauthStandardRouter.post('/introspect', clientEndpointRateLimit('rl:introspect')
 
 /** Issuers whose id_tokens this server signed: native, and each browser client's. */
 function knownIssuers(): Set<string> {
-  return new Set([env.JWT_ISSUER, ...Object.keys(browserClientPolicies).map((id) => issuerForClient(id, env.JWT_ISSUER))])
+  return new Set(policyRegistry.browserClientIssuers(env.JWT_ISSUER))
 }
 
 /**

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { machineClientPolicies } from './client-policies.js'
+import { storedPolicies } from './stored-policies.js'
 
 const browserPolicy = z
   .object({
@@ -22,11 +23,24 @@ export const browserClientPolicies = parseBrowserPolicies(
   process.env.IAM_BROWSER_CLIENT_POLICIES,
 )
 
+/**
+ * The browser policy of a client: the environment's (above), else the stored one the policy
+ * registry put in force (policy-registry.ts, stored-policies.ts).
+ */
+function browserPolicyOf(clientId: string) {
+  return browserClientPolicies[clientId] ?? storedPolicies().browserPolicies.get(clientId)
+}
+
+/** The issuer of a machine client's tokens: its environment policy's, else its stored grants'. */
+function machineIssuerOf(clientId: string): 'native' | 'browser' | undefined {
+  return machineClientPolicies[clientId]?.issuer ?? storedPolicies().machineGrants.get(clientId)?.[0]?.issuer
+}
+
 export function browserPermissions(
   clientId: string,
   granted: readonly string[],
 ): string[] {
-  const policy = browserClientPolicies[clientId]
+  const policy = browserPolicyOf(clientId)
   if (!policy) return [...granted]
   return policy.permissions.filter(
     (permission) => granted.includes(permission) || granted.includes('*'),
@@ -58,16 +72,20 @@ export function browserAccessLifetime(
   clientId: string | undefined,
   configured: number,
 ): number {
-  return clientId && browserClientPolicies[clientId]
+  return clientId && browserPolicyOf(clientId)
     ? Math.min(configured, 900)
     : configured
 }
 
 /** Machine clients whose policy selects the browser issuer for their client_credentials tokens. */
 export function browserIssuedMachineClients(): string[] {
-  return Object.keys(machineClientPolicies).filter(
+  const configured = Object.keys(machineClientPolicies).filter(
     (id) => machineClientPolicies[id]!.issuer === 'browser',
   )
+  const stored = [...storedPolicies().machineGrants.keys()].filter(
+    (id) => !Object.hasOwn(machineClientPolicies, id) && machineIssuerOf(id) === 'browser',
+  )
+  return [...configured, ...stored]
 }
 
 /** Keep native issuers stable while adding an HTTPS browser issuer. */
@@ -77,9 +95,9 @@ export function issuerForClient(
 ): string {
   if (
     !clientId ||
-    (!browserClientPolicies[clientId] &&
+    (!browserPolicyOf(clientId) &&
       clientId !== 'oathweave-enrollment' &&
-      machineClientPolicies[clientId]?.issuer !== 'browser')
+      machineIssuerOf(clientId) !== 'browser')
   )
     return nativeIssuer
   const issuer = process.env.IAM_BROWSER_ISSUER || nativeIssuer

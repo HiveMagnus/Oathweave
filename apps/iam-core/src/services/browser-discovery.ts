@@ -3,12 +3,12 @@ import { env } from '../config/env.js'
 import { prisma } from '../db/client.js'
 import { BrowserOpenIdConfigurationSchema } from '../schemas/discovery.js'
 import { ApiError } from '../types/index.js'
-import { browserClientPolicies } from './browser-policies.js'
+import { policyRegistry } from './policy-registry.js'
 import { ID_TOKEN_CLAIMS } from './oidc-claims.js'
 import { PROMPT_VALUES } from './authorization-prompt.js'
 
 export async function getBrowserOpenIdConfiguration(clientId: string) {
-  if (!Object.hasOwn(browserClientPolicies, clientId)) throw new ApiError(
+  if (!policyRegistry.isBrowserClient(clientId)) throw new ApiError(
     400, 'INVALID_CLIENT', 'Select a registered public browser client',
   )
   const client = await prisma.client.findUnique({

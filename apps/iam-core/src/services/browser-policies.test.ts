@@ -105,3 +105,66 @@ it('preserves native issuers and uses a separately configured browser issuer', a
     vi.resetModules()
   }
 })
+
+it('treats a stored browser policy like a configured one, and lets the configured one win', async () => {
+  const { vi } = await import('vitest')
+  vi.stubEnv(
+    'IAM_BROWSER_CLIENT_POLICIES',
+    '{"hivexui-emberpath":{"audience":"emberpath","permissions":["router:providers:read"]}}',
+  )
+  vi.stubEnv('IAM_BROWSER_ISSUER', 'https://identity.example.com')
+  vi.resetModules()
+  try {
+    const { browserAccessLifetime, browserPermissions, issuerForClient } =
+      await import('./browser-policies.js')
+    const { policyRegistry } = await import('./policy-registry.js')
+    // Nothing stored: an unlisted client is no browser client.
+    expect(browserAccessLifetime('hivexui-agents--alpha', 3600)).toBe(3600)
+    expect(issuerForClient('hivexui-agents--alpha', 'legacy-issuer')).toBe(
+      'legacy-issuer',
+    )
+    expect(browserPermissions('hivexui-agents--alpha', ['a:b'])).toEqual(['a:b'])
+
+    expect(
+      policyRegistry.replaceDatabaseLayer({
+        browserPolicies: [
+          {
+            clientId: 'hivexui-agents--alpha',
+            audience: 'hivexui@alpha',
+            permissions: ['magnus:nodes:read', 'hivemem:memories:read'],
+            installationId: 'alpha',
+          },
+          {
+            clientId: 'hivexui-emberpath',
+            audience: 'emberpath@alpha',
+            permissions: ['router:keys:write'],
+            installationId: 'alpha',
+          },
+        ],
+      }),
+    ).toHaveLength(1)
+    expect(browserAccessLifetime('hivexui-agents--alpha', 3600)).toBe(900)
+    expect(issuerForClient('hivexui-agents--alpha', 'legacy-issuer')).toBe(
+      'https://identity.example.com',
+    )
+    expect(
+      browserPermissions('hivexui-agents--alpha', [
+        'hivemem:memories:read',
+        'iam:users:read',
+      ]),
+    ).toEqual(['hivemem:memories:read'])
+    // The configured policy is untouched by the stored row of the same name.
+    expect(browserPermissions('hivexui-emberpath', ['*'])).toEqual([
+      'router:providers:read',
+    ])
+    expect(policyRegistry.browserPolicy('hivexui-emberpath')?.audience).toBe(
+      'emberpath',
+    )
+
+    policyRegistry.clearDatabaseLayer()
+    expect(browserAccessLifetime('hivexui-agents--alpha', 3600)).toBe(3600)
+  } finally {
+    vi.unstubAllEnvs()
+    vi.resetModules()
+  }
+})

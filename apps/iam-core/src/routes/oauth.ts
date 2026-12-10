@@ -1,9 +1,7 @@
 import { sha256Hex } from '@hivemagnus/hive-common/secrets'
 import { getBrowserOpenIdConfiguration } from '../services/browser-discovery.js'
-import {
-  issuerForClient,
-  browserClientPolicies,
-} from '../services/browser-policies.js'
+import { issuerForClient } from '../services/browser-policies.js'
+import { policyRegistry } from '../services/policy-registry.js'
 import {
   optionalBrowserAuthorization,
   requireBrowserOrigin,
@@ -119,7 +117,7 @@ oauthRouter.get('/authorize', optionalBrowserAuthorization, async (c) => {
         codeChallengeMethod: params.code_challenge_method,
         scope: params.scope,
         state: params.state,
-        browserSessionId: browserClientPolicies[params.client_id]
+        browserSessionId: policyRegistry.isBrowserClient(params.client_id)
           ? signedIn.sessionId
           : undefined,
         authSessionId: signedIn.sessionId,
@@ -170,7 +168,7 @@ oauthRouter.post('/authorize', optionalBrowserAuthorization, async (c) => {
   // clients retain their existing explicit POST approval flow.
   const browser =
     c.req.header('x-oathweave-browser') === 'true' &&
-    Boolean(browserClientPolicies[body.clientId])
+    policyRegistry.isBrowserClient(body.clientId)
   if (browser) requireBrowserOrigin(c)
   const request = await validateAuthorizeRequest(body)
   const binding = {
@@ -214,8 +212,8 @@ oauthRouter.post('/authorize', optionalBrowserAuthorization, async (c) => {
           clientName: request.clientName,
           clientDescription: request.clientDescription,
           scope: request.scope ?? '',
-          audience: browserClientPolicies[body.clientId]!.audience,
-          permissions: browserClientPolicies[body.clientId]!.permissions.filter(
+          audience: policyRegistry.browserPolicy(body.clientId)!.audience,
+          permissions: policyRegistry.browserPolicy(body.clientId)!.permissions.filter(
             (permission) =>
               signedIn.permissions.includes(permission) ||
               signedIn.permissions.includes('*'),
@@ -237,7 +235,7 @@ oauthRouter.post('/authorize', optionalBrowserAuthorization, async (c) => {
       scope: body.scope,
       state: body.state,
       nonce: body.nonce,
-      browserSessionId: browserClientPolicies[body.clientId]
+      browserSessionId: policyRegistry.isBrowserClient(body.clientId)
         ? signedIn.sessionId
         : undefined,
       authSessionId: signedIn.sessionId,
@@ -275,7 +273,7 @@ oauthRouter.post('/authorize/cancel', clientEndpointRateLimit('rl:authorize-canc
     throw new ApiError(400, 'INVALID_REQUEST', 'Cancellation is a browser request')
   requireBrowserOrigin(c)
   const body = await parseBody(c, AuthorizeCancelSchema)
-  if (!browserClientPolicies[body.clientId])
+  if (!policyRegistry.isBrowserClient(body.clientId))
     throw new ApiError(400, 'INVALID_CLIENT', 'Select a registered public browser client')
   await validateAuthorizeRequest(body)
   c.header('Cache-Control', 'no-store')
@@ -446,6 +444,7 @@ oauthRouter.post('/token', clientEndpointRateLimit('rl:token'), async (c) => {
         clientId,
         params.scope,
         ip,
+        params.audience,
       )
       return c.json({
         access_token: result.accessToken,
@@ -591,7 +590,7 @@ oauthRouter.post('/token', clientEndpointRateLimit('rl:token'), async (c) => {
       response['id_token'] = idToken
     }
 
-    if (browserClientPolicies[clientId]) {
+    if (policyRegistry.isBrowserClient(clientId)) {
       await prisma.refreshToken.deleteMany({
         where: {
           tokenHash: sha256Hex(result.refreshToken),

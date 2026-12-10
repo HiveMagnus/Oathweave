@@ -47,6 +47,16 @@ export async function startServer(): Promise<void> {
   // Once shortly after start as well, so a server restarted often still prunes.
   setTimeout(() => void pruneGrants().catch(() => undefined), 60_000).unref()
 
+  // Stored policies (services/policy-registry.ts) sit on top of the environment's. A database
+  // that cannot be read leaves the environment layer alone in force: nothing more is granted.
+  const { policyRegistry } = await import('./services/policy-registry.js')
+  const loadPolicies = () => policyRegistry.refresh().catch((error: unknown) => {
+    console.warn(`[policy-registry] Stored policies were not loaded: ${error instanceof Error ? error.message : String(error)}`)
+  })
+  await loadPolicies()
+  // A write in this process reloads at once; this picks up a write by another process.
+  setInterval(() => void loadPolicies(), 30_000).unref()
+
   const app = createApp()
 
   // TLS config (optional — use a reverse proxy in production)

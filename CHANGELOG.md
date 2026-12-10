@@ -2,6 +2,37 @@
 
 ## [Unreleased]
 
+**Upgrade notes.** One database migration, applied on start under `HIVE_AUTO_MIGRATE=true` or by
+`migrate`; a Hive suite upgrade to this release needs `--allow-migrations`:
+
+- `20261210000000_runtime_policies` adds three empty tables (`machine_client_audience_grants`,
+  `browser_client_policies`, `token_exchange_policies`) and changes no existing table or row.
+  Oathweave 2.10.1 and older refuse to start on a database that has it (unknown migration). Roll
+  back by restoring the pre-migration backup, or, because the migration only adds tables, by
+  dropping the three tables and deleting its row from `_prisma_migrations`.
+
+Existing configuration behaves as before: with the three tables empty, every token is identical
+to the one 2.10.1 issues, and existing passwords, passkeys and sessions are untouched.
+
+### Added
+
+- **Run-time policies.** Machine-client, browser-client and token-exchange policies can now also
+  be stored in the database, on top of `IAM_MACHINE_CLIENT_POLICIES`, `IAM_BROWSER_CLIENT_POLICIES`
+  and `IAM_TOKEN_EXCHANGE_POLICIES`, and take effect without a restart. The environment settings
+  win wherever both name the same thing. No API writes stored policies yet. See
+  [Run-time policies](docs/APP_ARCHITECTURE_IAM.md#run-time-policies).
+- **`audience` on the client-credentials grant.** A machine client that has been granted further
+  audiences names one in the `audience` form field and receives a token for it, with that grant's
+  permissions and lifetime. Without the field the token is the same as before.
+
+### Changed
+
+- A client-credentials request that sends an `audience` the client was not granted is now refused
+  with `400 invalid_target`. Before, the field was ignored and the token carried the client's
+  configured audience. Sending the client's own configured audience, or no audience, is unchanged.
+  A client that has no audience at all (the built-in `hive-router` client, or a client without a
+  policy) must not send the field.
+
 - Rebuilds the suite container images with Node.js 26.15.0.
 
 ## [2.10.1] - 2026-12-04
