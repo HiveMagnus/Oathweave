@@ -36,8 +36,9 @@ The state, nonce, ID-token signature and access-token hash are verified by HiveX
 
 Approving an Agent server registers `hivexui-agents--<id>` as a public client with
 one redirect URI, the Agent server's HTTPS origin followed by `/auth/callback`.
-The sign-in still takes place on the Ops origin with S256 PKCE. The code exchange
-requires a live Ops browser session and current access to the Agent server. It
+The sign-in takes place on the Ops origin with S256 PKCE. Authorization for this
+client uses the Ops browser cookie. The code exchange requires that live browser
+session and current access to the Agent server. It
 returns a shell access token for `hivexui@<id>` and one rotating refresh token
 bound to the same browser session and client.
 

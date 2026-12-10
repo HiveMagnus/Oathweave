@@ -17,7 +17,7 @@ const origin = 'https://ops.example.com'
 const api = origin + '/api/oathweave'
 const caSha256 = 'a'.repeat(64)
 const app = await startRealApp({
-  IAM_PUBLIC_URL: api, IAM_BROWSER_ISSUER: api, IAM_BROWSER_API_BASE_URL: api,
+  IAM_PUBLIC_URL: api, IAM_BROWSER_ISSUER: api, IAM_BROWSER_API_BASE_URL: api, CORS_ORIGIN: origin,
   IAM_BROWSER_AUTHORIZATION_URL: origin + '/auth/authorize', IAM_LINK_CA_SHA256: caSha256,
 })
 const { resolveInstallationAccess } = await import('../services/installation-access.js')
@@ -97,6 +97,15 @@ it('joins, approves, and keeps link credentials scoped through rotation and revo
   expect(browser).toMatchObject({ installationId: id, clientType: 'public', secretHash: null })
   expect(JSON.parse(browser.redirectUris)).toEqual([`https://${id}.example.com/auth/callback`])
 
+  const legacyMutation = (path: string, method: string, data?: unknown) => app.request('/api/v1/clients/' + path, {
+    method, headers: { authorization: `Bearer ${operatorToken}`, 'content-type': 'application/json' },
+    ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+  })
+  expect((await legacyMutation(clientId, 'PATCH', { active: false })).status).toBe(409)
+  expect((await legacyMutation(browser.id, 'PATCH', { redirectUris: ['https://other.example.com/auth/callback'] })).status).toBe(409)
+  expect((await legacyMutation(clientId + '/rotate-secret', 'POST')).status).toBe(409)
+  expect((await legacyMutation(clientId, 'DELETE')).status).toBe(409)
+
   const getLink = signed(id, key, '/self', 'GET')
   const document = await getLink()
   expect(document.status).toBe(200)
@@ -172,4 +181,61 @@ it('assigns and withdraws roles for only the selected installation', async () =>
   expect(await resolveInstallationAccess(userId, id)).toBeNull()
   expect((await operator(`/${id}/access-mode`, 'PUT', { accessMode: 'tenant-wide' })).status).toBe(204)
   expect(await resolveInstallationAccess(userId, id)).toEqual({ roles: ['TENANT_READER'], permissions: ['memories:read'] })
+})
+
+
+it('binds Agent browser authorization to the Ops browser cookie as well as PKCE', async () => {
+  const id = 'agents-browser'
+  const { approve } = await requestJoin(id)
+  expect((await approve()).status).toBe(200)
+  const person = { username: 'agent-browser-person', password: 'agent-browser-fixture' }
+  const { id: userId } = await app.createUser(person)
+  const role = await app.prisma.role.create({ data: { name: 'LINK_BROWSER_VIEWER', label: 'Linked browser viewer', permissions: '[]' } })
+  expect((await operator(`/${id}/roles`, 'PUT', { userId, roleId: role.id })).status).toBe(204)
+  const linkedClient = `hivexui-agents--${id}`
+  const redirectUri = `https://${id}.example.com/auth/callback`
+  const verifier = randomBytes(32).toString('base64url')
+  const codeChallenge = createHash('sha256').update(verifier).digest('base64url')
+  const authorization = {
+    clientId: linkedClient, redirectUri, responseType: 'code', codeChallenge, codeChallengeMethod: 'S256',
+    state: 's'.repeat(43), nonce: 'n'.repeat(43), scope: 'openid',
+  }
+  const native = await app.login(person.username, person.password)
+  const noBrowser = await app.request('/api/v1/oauth/authorize', {
+    method: 'POST', headers: { authorization: `Bearer ${native.accessToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify(authorization),
+  })
+  expect(noBrowser.status).toBe(401)
+  expect(await noBrowser.json()).not.toHaveProperty('code')
+  const get = new URLSearchParams({
+    client_id: linkedClient, redirect_uri: redirectUri, response_type: 'code', code_challenge: codeChallenge,
+    code_challenge_method: 'S256', scope: 'openid', state: authorization.state, nonce: authorization.nonce, prompt: 'none',
+  })
+  const silentNative = await app.request('/api/v1/oauth/authorize?' + get, {
+    headers: { authorization: `Bearer ${native.accessToken}` },
+  })
+  expect(silentNative.status).toBe(302)
+  const refusal = new URL(silentNative.headers.get('location')!)
+  expect(refusal.searchParams.get('error')).toBe('login_required')
+  expect(refusal.searchParams.has('code')).toBe(false)
+
+  const headers = { origin, 'x-oathweave-browser': 'true', 'content-type': 'application/json' }
+  const login = await app.request('/api/v1/auth/login', { method: 'POST', headers, body: JSON.stringify(person) })
+  expect(login.status).toBe(200)
+  const signedCookie = login.headers.getSetCookie().find(value => value.startsWith('__Host-oathweave_sso='))
+  expect(signedCookie).toBeDefined()
+  const authenticated = await app.request('/api/v1/oauth/authorize', {
+    method: 'POST', headers: { ...headers, cookie: signedCookie!.split(';')[0]! },
+    body: JSON.stringify(authorization),
+  })
+  expect(authenticated.status).toBe(200)
+  expect(await authenticated.json()).toMatchObject({ code: expect.any(String), state: authorization.state, iss: api })
+  const browserRedirect = await app.request('/api/v1/oauth/authorize?' + get, {
+    headers: { cookie: signedCookie!.split(';')[0]! },
+  })
+  expect(browserRedirect.status).toBe(302)
+  const destination = new URL(browserRedirect.headers.get('location')!)
+  expect(destination.searchParams.get('iss')).toBe(api)
+  expect(destination.searchParams.get('state')).toBe(authorization.state)
+  expect(destination.searchParams.has('code')).toBe(true)
 })

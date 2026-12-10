@@ -29,6 +29,11 @@ export const clientsRouter = new Hono()
 
 clientsRouter.use('*', authMiddleware)
 
+function requireStandaloneClient(client: { installationId: string | null }): void {
+  if (client.installationId)
+    throw new ApiError(409, 'LINK_MANAGED_CLIENT', 'Manage this client through its Agent server link')
+}
+
 clientsRouter.get('/', requirePermission('iam:clients:read'), async (c) => {
   const clients = await prisma.client.findMany({
     select: { id: true, name: true, description: true, active: true, clientType: true, allowedIps: true, redirectUris: true, grantTypes: true, firstParty: true, createdAt: true, updatedAt: true },
@@ -96,8 +101,9 @@ clientsRouter.patch('/:id', requirePermission('iam:clients:write'), async (c) =>
   const principal = c.get('principal')
   const clientId = c.req.param('id')
   const body = await parseBody(c, UpdateClientSchema)
-  const current = await prisma.client.findUnique({ where: { id: clientId }, select: { name: true, grantTypes: true } })
+  const current = await prisma.client.findUnique({ where: { id: clientId }, select: { name: true, grantTypes: true, installationId: true } })
   if (!current) throw new ApiError(404, 'NOT_FOUND', 'Client not found')
+  requireStandaloneClient(current)
   const actor = await resolveActor(c)
   assertMayManageClient(actor, { ...current, id: clientId }, 'change this client')
   if (body.grantTypes !== undefined) assertMayManageClient(actor, { id: clientId, name: current.name, grantTypes: body.grantTypes }, 'give this client these grant types')
@@ -111,7 +117,7 @@ clientsRouter.patch('/:id', requirePermission('iam:clients:write'), async (c) =>
   if (body.firstParty !== undefined) data['firstParty'] = body.firstParty
 
   const client = await prisma.client.update({
-    where: { id: clientId },
+    where: { id: clientId, installationId: null },
     data,
     select: { id: true, name: true, description: true, active: true, clientType: true, allowedIps: true, redirectUris: true, grantTypes: true, firstParty: true, updatedAt: true },
   })
@@ -140,6 +146,7 @@ clientsRouter.post('/:id/rotate-secret', requirePermission('iam:clients:write'),
   const existing = await prisma.client.findUnique({ where: { id: clientId } })
 
   if (!existing) throw new ApiError(404, 'NOT_FOUND', 'Client not found')
+  requireStandaloneClient(existing)
   assertMayManageClient(await resolveActor(c), existing, 'rotate this client\'s secret')
   if (existing.clientType !== 'confidential') {
     throw new ApiError(409, 'CONFLICT', 'Public clients do not have client secrets')
@@ -148,7 +155,7 @@ clientsRouter.post('/:id/rotate-secret', requirePermission('iam:clients:write'),
   const generated = body.secret === undefined ? generateClientSecret() : undefined
   const secretHash = await argon2.hash(body.secret ?? generated!, ARGON2_OPTIONS)
   await prisma.client.update({
-    where: { id: clientId },
+    where: { id: clientId, installationId: null },
     data: { secretHash },
   })
 
@@ -179,6 +186,7 @@ clientsRouter.delete('/:id', requirePermission('iam:clients:write'), async (c) =
 
   const existing = await prisma.client.findUnique({ where: { id: clientId } })
   if (!existing) throw new ApiError(404, 'NOT_FOUND', 'Client not found')
+  requireStandaloneClient(existing)
   assertMayManageClient(await resolveActor(c), existing, 'delete this client')
 
   await logAuditEvent({
@@ -195,7 +203,7 @@ clientsRouter.delete('/:id', requirePermission('iam:clients:write'), async (c) =
     source: 'iam-api',
   })
 
-  await prisma.client.delete({ where: { id: clientId } })
+  await prisma.client.delete({ where: { id: clientId, installationId: null } })
 
   return c.json({ success: true })
 })

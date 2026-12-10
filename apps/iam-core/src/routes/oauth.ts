@@ -58,6 +58,13 @@ import {
 
 export const oauthRouter = new Hono()
 
+function authorizationPrincipal(c: Context, clientId: string): Principal | undefined {
+  // The middleware accepts a bearer for legacy OAuth callers. An Agent server's code must
+  // come from the Ops browser cookie, even when a native bearer has a live session ID.
+  if (isInstallationBrowserClient(clientId) && c.req.header('authorization') !== undefined) return undefined
+  return c.get('principal') as Principal | undefined
+}
+
 // ── GET /authorize — Validate request and return client info for consent screen ──
 // Honours OpenID Connect prompt (none, login, consent, select_account) and max_age; see
 // services/authorization-prompt.ts.
@@ -92,7 +99,7 @@ oauthRouter.get('/authorize', optionalBrowserAuthorization, async (c) => {
     nonce: params.nonce,
     codeChallenge: params.code_challenge,
   }
-  const principal = c.get('principal') as Principal | undefined
+  const principal = authorizationPrincipal(c, params.client_id)
   const outcome = await evaluatePrompt(principal, { prompt: params.prompt, maxAge: params.max_age, loginTicket: params.login_ticket }, binding)
   if (!outcome.ok) {
     c.header('Cache-Control', 'no-store')
@@ -131,6 +138,8 @@ oauthRouter.get('/authorize', optionalBrowserAuthorization, async (c) => {
     redirectUrl.searchParams.set('code', codeResult.code)
     if (codeResult.state)
       redirectUrl.searchParams.set('state', codeResult.state)
+    if (isInstallationBrowserClient(params.client_id))
+      redirectUrl.searchParams.set('iss', issuerForClient(params.client_id, env.JWT_ISSUER))
 
     return c.redirect(redirectUrl.toString(), 302)
   }
@@ -171,6 +180,7 @@ oauthRouter.post('/authorize', optionalBrowserAuthorization, async (c) => {
     c.req.header('x-oathweave-browser') === 'true' &&
     policyRegistry.isBrowserClient(body.clientId)
   if (browser) requireBrowserOrigin(c)
+  const linkedBrowser = isInstallationBrowserClient(body.clientId)
   const request = await validateAuthorizeRequest(body)
   const binding = {
     clientId: body.clientId,
@@ -179,7 +189,7 @@ oauthRouter.post('/authorize', optionalBrowserAuthorization, async (c) => {
     nonce: body.nonce,
     codeChallenge: body.codeChallenge,
   }
-  const principal = c.get('principal') as Principal | undefined
+  const principal = authorizationPrincipal(c, body.clientId)
   const outcome = await evaluatePrompt(principal, body, binding)
   if (!outcome.ok) {
     c.header('Cache-Control', 'no-store')
@@ -200,7 +210,7 @@ oauthRouter.post('/authorize', optionalBrowserAuthorization, async (c) => {
       403,
     )
   }
-  if (browser) {
+  if (browser || linkedBrowser) {
     c.header('Cache-Control', 'no-store')
     const consentNeeded = !request.skipConsent || outcome.prompts.has('consent')
     if (consentNeeded && body.consent !== 'approve') {
@@ -246,7 +256,7 @@ oauthRouter.post('/authorize', optionalBrowserAuthorization, async (c) => {
 
   // Same-origin first-party SPA clients receive the authorization response
   // directly. The code still requires its registered redirect URI and PKCE.
-  if (browser) {
+  if (browser || linkedBrowser) {
     c.header('Cache-Control', 'no-store')
     return c.json({
       code: codeResult.code,

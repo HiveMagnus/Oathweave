@@ -54,7 +54,8 @@ A signed key rotation supplies proof of possession of the new key over
 and its new `sha256`. Signed leave and operator revocation retire the link permanently.
 A new join uses a new installation ID and a fresh key. Suspension blocks new link
 requests and token issuance until an operator resumes the link. A token that a product
-verifies offline expires within 15 minutes.
+verifies offline expires within 15 minutes. Manage installation-owned OAuth clients through
+the link lifecycle, including secret rotation and the registered browser callback.
 
 The database migration is additive. Roll back to the previous Oathweave image by restoring
 its pre-migration backup.
