@@ -21,6 +21,19 @@
  * a row is written and again whenever the layer is loaded, so a row that reaches the table some
  * other way grants nothing. Environment policies are not subject to it.
  *
+ * Who owns a client. An installation's machine and token-exchange policies can name only that
+ * installation's own clients: a client whose id starts with `<installation id>_` (an
+ * installation id has no underscore, so the prefix names exactly one installation). Such a row
+ * is also refused for a client the environment gives a policy, and all stored policies of one
+ * kind for a client have one owner (the oldest row's). So one installation cannot add an
+ * audience to another's client, to an environment client or to a client of this server, decide
+ * its issuer, or make its requests ambiguous. Checked on write and on load, like the guard.
+ *
+ * People's tokens. A stored machine audience grant is for that client's own client_credentials
+ * tokens. It never changes the audience or the issuer of a person's token for the client: those
+ * come from the browser policy or the environment machine policy (token-service.ts
+ * audienceForClient, browser-policies.ts issuerForClient).
+ *
  * The loaded database layer itself is held in stored-policies.ts, a module with no imports of
  * its own, so that browser-policies.ts can read it without importing this one. This module does
  * not load the database client until `refresh()` runs.
@@ -37,7 +50,7 @@ import {
   type MachineAudienceGrant,
   type TokenExchangeGrant,
 } from './stored-policies.js'
-import { browserClientPolicies, issuerForClient } from './browser-policies.js'
+import { browserClientPolicies, browserIssuer, issuerForClient } from './browser-policies.js'
 import { builtinClientPolicies, clientCredentialsPolicy, machineClientPolicies, type ClientCredentialsPolicy } from './client-policies.js'
 import { BUILTIN_TOKEN_EXCHANGE_POLICIES, tokenExchangePolicies } from './token-exchange-environment.js'
 import { ENROLLMENT_ACTOR, SUBJECT_TOKEN_TYPES, type SubjectTokenTypeName, type TokenExchangePolicy } from './token-exchange-policy.js'
@@ -93,6 +106,21 @@ export function installationGuardViolation(policy: { installationId: string | nu
   return undefined
 }
 
+/** The id prefix of the clients an installation owns: `<installation id>_`. */
+export function installationClientPrefix(installation: string): string {
+  return `${installation}_`
+}
+
+/** Whether this client id is one the installation owns. */
+export function installationOwnsClient(clientId: string, installation: string): boolean {
+  const prefix = installationClientPrefix(installation)
+  return clientId.length > prefix.length && clientId.startsWith(prefix)
+}
+
+function ownerName(installationId: string | null): string {
+  return installationId === null ? 'this server' : `installation ${installationId}`
+}
+
 // ── Effective policies ──
 
 export type PolicySource = 'builtin' | 'environment' | 'database'
@@ -134,6 +162,7 @@ function describe(error: unknown): string {
 
 export class PolicyRegistry {
   #loads = 0
+  #applied = 0
   #warned = new Set<string>()
 
   // ── Checks shared by loading and writing ──
@@ -144,6 +173,7 @@ export class PolicyRegistry {
     this.#refuseReserved(grant.clientId)
     this.#guard({ installationId: grant.installationId, audiences: [grant.audience], permissions: grant.permissions })
     const fixed = clientCredentialsPolicy(grant.clientId)
+    this.#refuseForeignClient(grant, fixed !== undefined)
     if (fixed && fixed.audience === grant.audience) throw new PolicyRefusedError(`the environment policy of ${grant.clientId} already sets audience ${grant.audience}; it wins`)
     if (fixed && fixed.issuer !== grant.issuer) throw new PolicyRefusedError(`${grant.clientId} uses the ${fixed.issuer} issuer by its environment policy; a grant cannot change it`)
     return grant
@@ -163,6 +193,7 @@ export class PolicyRegistry {
     this.#refuseReserved(grant.clientId)
     this.#guard({ installationId: grant.installationId, audiences: [grant.audience, ...grant.subjectAudiences], permissions: grant.permissions })
     const fixed = own(tokenExchangePolicies, grant.clientId)
+    this.#refuseForeignClient(grant, fixed !== undefined)
     if (fixed && Object.hasOwn(fixed.audiences, grant.audience)) throw new PolicyRefusedError(`the environment policy of ${grant.clientId} already sets audience ${grant.audience}; it wins`)
     return grant
   }
@@ -177,6 +208,21 @@ export class PolicyRegistry {
   #refuseReserved(clientId: string): void {
     if (clientId === ENROLLMENT_ACTOR || Object.hasOwn(builtinClientPolicies, clientId) || Object.hasOwn(BUILTIN_TOKEN_EXCHANGE_POLICIES, clientId))
       throw new PolicyRefusedError(`${clientId} is a built-in client; its policy cannot be extended`)
+  }
+
+  /** An installation's policy names only that installation's own clients, never one the environment gives a policy. */
+  #refuseForeignClient(policy: { clientId: string; installationId: string | null }, environment: boolean): void {
+    const installation = policy.installationId
+    if (installation === null) return
+    if (environment) throw new PolicyRefusedError(`${policy.clientId} has an environment policy; installation ${installation} cannot add to it`)
+    if (!installationOwnsClient(policy.clientId, installation))
+      throw new PolicyRefusedError(`a policy of installation ${installation} can name only its own clients (${installationClientPrefix(installation)}<name>), not ${policy.clientId}`)
+  }
+
+  /** All stored policies of one kind for a client have one owner: the first row's. */
+  assertOneOwner(existing: readonly { installationId: string | null }[], policy: { clientId: string; installationId: string | null }): void {
+    const other = existing.find((entry) => entry.installationId !== policy.installationId)
+    if (other) throw new PolicyRefusedError(`${policy.clientId} has policies of ${ownerName(other.installationId)}; ${ownerName(policy.installationId)} cannot add to them`)
   }
 
   #guard(policy: { installationId: string | null; audiences: readonly string[]; permissions: readonly string[] }): void {
@@ -197,6 +243,7 @@ export class PolicyRegistry {
       try {
         const grant = this.checkMachineGrant(row)
         const existing = machineGrants.get(grant.clientId) ?? []
+        this.assertOneOwner(existing, grant)
         // A client's tokens come from one issuer: the first grant decides it for a client that
         // has no environment policy.
         if (existing.length > 0 && existing[0]!.issuer !== grant.issuer) throw new PolicyRefusedError(`${grant.clientId} already uses the ${existing[0]!.issuer} issuer`)
@@ -221,6 +268,7 @@ export class PolicyRegistry {
       try {
         const grant = this.checkTokenExchangeGrant(row)
         const existing = tokenExchangeGrants.get(grant.clientId) ?? []
+        this.assertOneOwner(existing, grant)
         if (existing.some((entry) => entry.audience === grant.audience)) throw new PolicyRefusedError(`${grant.clientId} already has a policy for ${grant.audience}`)
         tokenExchangeGrants.set(grant.clientId, [...existing, grant])
       } catch (error) {
@@ -249,8 +297,10 @@ export class PolicyRegistry {
       prisma.browserClientPolicy.findMany({ orderBy: [...order, { clientId: 'asc' }] }),
       prisma.tokenExchangePolicy.findMany({ orderBy: [...order, { id: 'asc' }] }),
     ])
-    // A later refresh that finished first already holds newer rows.
-    if (load !== this.#loads) return
+    // Rows of a later refresh are already in force: these are older. A later refresh that has
+    // not finished, or that failed, does not stop these from taking effect.
+    if (load < this.#applied) return
+    this.#applied = load
     const refused = this.replaceDatabaseLayer({
       machineGrants: machine.map((row) => ({ clientId: row.clientId, audience: row.audience, permissions: json(row.permissions), lifetimeSeconds: row.lifetimeSeconds, issuer: row.issuer, installationId: row.installationId })),
       browserPolicies: browser.map((row) => ({ clientId: row.clientId, audience: row.audience, permissions: json(row.permissions), installationId: row.installationId })),
@@ -290,13 +340,15 @@ export class PolicyRegistry {
    * The policy for a client_credentials request. Without `audience` it is the client's
    * environment (or built-in) policy, else its only database grant, else none: what a client
    * with no policy at all has always had. With `audience` it is the policy that grants exactly
-   * that audience, and a request for any other is refused.
+   * that audience, and a request for any other is refused. A client that has no audience at all
+   * (no environment audience, no grants) has nothing to choose from: its `audience` is ignored,
+   * as it was before audiences could be granted.
    */
   machineClientPolicy(clientId: string, audience?: string): MachinePolicyResolution {
     const fixed = clientCredentialsPolicy(clientId)
     const grants = this.machineGrants(clientId)
     const fixedSource: PolicySource = Object.hasOwn(builtinClientPolicies, clientId) ? 'builtin' : 'environment'
-    if (audience === undefined) {
+    if (audience === undefined || (fixed?.audience === undefined && grants.length === 0)) {
       if (fixed) return { ok: true, policy: fixed, source: fixedSource }
       if (grants.length > 1) return { ok: false, reason: 'audience_required' }
       return grants.length === 1 ? { ok: true, policy: this.#grantPolicy(clientId, grants[0]!), source: 'database' } : { ok: true, policy: undefined, source: undefined }
@@ -329,6 +381,12 @@ export class PolicyRegistry {
   /** Which issuer the client's client_credentials tokens carry: its environment policy's, else its grants'. */
   machineIssuer(clientId: string): 'native' | 'browser' {
     return clientCredentialsPolicy(clientId)?.issuer ?? storedPolicies().machineGrants.get(clientId)?.[0]?.issuer ?? 'native'
+  }
+
+  /** The issuer the client's stored grants decide, or undefined when its environment policy does (or it has no grant). */
+  storedMachineIssuer(clientId: string): 'native' | 'browser' | undefined {
+    if (clientCredentialsPolicy(clientId)) return undefined
+    return storedPolicies().machineGrants.get(clientId)?.[0]?.issuer
   }
 
   /** Machine clients whose environment policy selects the browser issuer. */
@@ -416,34 +474,34 @@ export class PolicyRegistry {
 
   /** Issuers of id_tokens this server signs: native, and each browser client's. */
   browserClientIssuers(nativeIssuer: string): string[] {
-    return [...new Set([nativeIssuer, ...this.environmentBrowserClientIds().map((id) => issuerForClient(id, nativeIssuer)), ...this.#storedIssuers(this.browserClientIds(), nativeIssuer)])]
+    const fixed = this.environmentBrowserClientIds()
+    return [...new Set([nativeIssuer, ...fixed.map((id) => issuerForClient(id, nativeIssuer)), ...this.#storedBrowserIssuer(this.browserClientIds().length > fixed.length, nativeIssuer)])]
   }
 
   /** Every `iss` an access token this server signs may carry. */
   acceptedIssuers(nativeIssuer: string): string[] {
     const fixed = [...this.environmentBrowserClientIds(), ...this.environmentBrowserIssuedMachineClients()]
+    const stored = [...this.browserClientIds(), ...this.browserIssuedMachineClients()].some((id) => !fixed.includes(id))
     return [...new Set([
       nativeIssuer,
       ...fixed.map((id) => issuerForClient(id, nativeIssuer)),
       ...((process.env.IAM_ENROLLMENT_PRODUCTS_JSON || process.env.IAM_ENROLLMENT_INSTALLATIONS_JSON) ? [issuerForClient(ENROLLMENT_ACTOR, nativeIssuer)] : []),
-      ...this.#storedIssuers([...this.browserClientIds(), ...this.browserIssuedMachineClients()].filter((id) => !fixed.includes(id)), nativeIssuer),
+      ...this.#storedBrowserIssuer(stored, nativeIssuer),
     ])]
   }
 
   /**
-   * Issuers of database-layer clients. The browser issuer is checked when such a policy is
-   * written; if the configuration changed since, that client's tokens stop verifying and
+   * The browser issuer, when a database-layer client uses it. It is checked when such a policy
+   * is written; if the configuration changed since, those clients' tokens stop verifying and
    * nobody else's do.
    */
-  #storedIssuers(clientIds: readonly string[], nativeIssuer: string): string[] {
-    const fixed = new Set(this.environmentBrowserClientIds())
-    return clientIds.filter((id) => !fixed.has(id)).flatMap((id) => {
-      try {
-        return [issuerForClient(id, nativeIssuer)]
-      } catch {
-        return []
-      }
-    })
+  #storedBrowserIssuer(used: boolean, nativeIssuer: string): string[] {
+    if (!used) return []
+    try {
+      return [browserIssuer(nativeIssuer)]
+    } catch {
+      return []
+    }
   }
 
   /** Audiences an identity-enrollment delegation may be addressed to. */

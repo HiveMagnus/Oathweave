@@ -26,8 +26,8 @@ it('gives a client its built-in or configured policy through the registry while 
 it('adds stored audience grants to a client without touching the built-in policies', () => {
   expect(policyRegistry.replaceDatabaseLayer({
     machineGrants: [
-      { clientId: 'collector', audience: 'cindertrace@alpha', permissions: ['cindertrace:events:read'], installationId: 'alpha' },
-      { clientId: 'collector', audience: 'cindertrace@beta', permissions: ['cindertrace:events:read'], installationId: 'beta' },
+      { clientId: 'collector', audience: 'cindertrace@alpha', permissions: ['cindertrace:events:read'] },
+      { clientId: 'collector', audience: 'cindertrace@beta', permissions: ['cindertrace:events:read'] },
       // Built-in policies may not be redefined by a stored grant either.
       { clientId: 'security-exporter', audience: 'oathweave', permissions: ['iam:users:write'] },
       { clientId: 'example-portal', audience: 'hive-registry', permissions: [] },

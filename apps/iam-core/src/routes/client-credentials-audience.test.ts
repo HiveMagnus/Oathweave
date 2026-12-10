@@ -37,7 +37,7 @@ const refusal = async (response: Response) => ({ status: response.status, ...((a
 const stable = ({ iat: _iat, exp: _exp, jti: _jti, ...claims }: Record<string, unknown>) => claims
 
 beforeAll(async () => {
-  for (const id of ['collector', 'agent-server', 'plain']) await harness.createClient({ id, secret: SECRET, grantTypes: ['client_credentials'] })
+  for (const id of ['collector', 'alpha_agent-server', 'plain', 'hive-router']) await harness.createClient({ id, secret: SECRET, grantTypes: ['client_credentials'] })
 })
 beforeEach(async () => {
   await harness.prisma.machineClientAudienceGrant.deleteMany()
@@ -59,8 +59,8 @@ describe('client_credentials without an audience', () => {
     expect(plainBefore.claims.aud).toBeUndefined()
     expect(plainBefore.claims['permissions']).toEqual([])
 
-    await store.grantMachineClientAudience({ clientId: 'collector', audience: 'hivemem@alpha', permissions: ['hivemem:usage:read'], lifetimeSeconds: 120, installationId: 'alpha' })
-    await store.grantMachineClientAudience({ clientId: 'collector', audience: 'hivemem@beta', permissions: ['hivemem:usage:read'], installationId: 'beta' })
+    await store.grantMachineClientAudience({ clientId: 'collector', audience: 'hivemem@alpha', permissions: ['hivemem:usage:read'], lifetimeSeconds: 120 })
+    await store.grantMachineClientAudience({ clientId: 'collector', audience: 'hivemem@beta', permissions: ['hivemem:usage:read'] })
 
     const after = await granted(await token('collector', { scope: 'collector:read hivemem:usage:read' }))
     expect(stable(after.claims)).toEqual(stable(before.claims))
@@ -76,7 +76,7 @@ describe('client_credentials without an audience', () => {
 
 describe('client_credentials with an audience', () => {
   it('issues a token for a granted audience, with that grant\'s permissions and lifetime', async () => {
-    await store.grantMachineClientAudience({ clientId: 'collector', audience: 'hivemem@alpha', permissions: ['hivemem:usage:read'], lifetimeSeconds: 120, installationId: 'alpha' })
+    await store.grantMachineClientAudience({ clientId: 'collector', audience: 'hivemem@alpha', permissions: ['hivemem:usage:read'], lifetimeSeconds: 120 })
     const { body, claims } = await granted(await token('collector', { audience: 'hivemem@alpha', scope: 'collector:read collector:write hivemem:usage:read hivemem:memories:write' }))
     expect(claims).toMatchObject({ aud: 'hivemem@alpha', iss: ISSUER, sub: 'collector', clientId: 'collector', actorType: 'SERVICE_ACCOUNT', permissions: ['hivemem:usage:read'] })
     expect(Number(claims.exp) - Number(claims.iat)).toBe(120)
@@ -91,13 +91,14 @@ describe('client_credentials with an audience', () => {
   })
 
   it('refuses an audience the client has no grant for, and audits the refusal', async () => {
-    await store.grantMachineClientAudience({ clientId: 'collector', audience: 'hivemem@alpha', permissions: ['hivemem:usage:read'], installationId: 'alpha' })
+    await store.grantMachineClientAudience({ clientId: 'collector', audience: 'hivemem@alpha', permissions: ['hivemem:usage:read'] })
     for (const audience of ['hivemem@beta', 'hivemem', 'oathweave', 'hive-registry', 'HIVEMEM@alpha', 'hivemem@alpha ']) {
       expect(await refusal(await token('collector', { audience, scope: 'hivemem:usage:read' })), audience).toMatchObject({ status: 400, error: 'invalid_target' })
     }
-    // A client with no policy at all, and another client's grant.
-    expect(await refusal(await token('plain', { audience: 'hivemem@alpha' }))).toMatchObject({ status: 400, error: 'invalid_target' })
-    expect(await refusal(await token('agent-server', { audience: 'collector-api' }))).toMatchObject({ status: 400, error: 'invalid_target' })
+    // Another client's audience is not this client's.
+    await store.grantMachineClientAudience({ clientId: 'alpha_agent-server', audience: 'hive-registry', permissions: [], installationId: 'alpha' })
+    expect(await refusal(await token('alpha_agent-server', { audience: 'collector-api' }))).toMatchObject({ status: 400, error: 'invalid_target' })
+    expect(await refusal(await token('alpha_agent-server', { audience: 'hivemem@alpha' }))).toMatchObject({ status: 400, error: 'invalid_target' })
     const refused = auditEvents.filter((event) => event.eventType === 'oauth.client_credentials_refused')
     expect(refused).toHaveLength(8)
     expect(refused[0]).toMatchObject({ outcome: 'DENIED', actorId: 'collector', detail: { audience: 'hivemem@beta' } })
@@ -110,30 +111,48 @@ describe('client_credentials with an audience', () => {
     expect(wrong.status).toBe(401)
   })
 
+  it('ignores the field for a client with no audience to choose from, as it always did', async () => {
+    // Nothing is stored. `plain` has no policy; the built-in hive-router policy names no audience.
+    for (const clientId of ['plain', 'hive-router']) {
+      const without = await granted(await token(clientId, { scope: 'iam:users:read collector:read' }))
+      auditEvents.length = 0
+      const named = await granted(await token(clientId, { scope: 'iam:users:read collector:read', audience: 'anything' }))
+      expect(stable(named.claims), clientId).toEqual(stable(without.claims))
+      expect(named.claims.aud, clientId).toBeUndefined()
+      expect({ ...named.body, access_token: '' }).toEqual({ ...without.body, access_token: '' })
+      expect(auditEvents.some((event) => event.eventType === 'oauth.client_credentials_refused')).toBe(false)
+      expect(auditEvents.find((event) => event.eventType === 'oauth.client_credentials')!['detail']).not.toHaveProperty('audience')
+    }
+    // Once the client has an audience to choose from, the field counts.
+    await store.grantMachineClientAudience({ clientId: 'plain', audience: 'archive', permissions: [] })
+    expect(await refusal(await token('plain', { audience: 'anything' }))).toMatchObject({ status: 400, error: 'invalid_target' })
+    expect((await granted(await token('plain', { audience: 'archive' }))).claims.aud).toBe('archive')
+  })
+
   it('uses the only grant of a client without an environment policy, and asks once there are several', async () => {
-    await store.grantMachineClientAudience({ clientId: 'agent-server', audience: 'hive-registry', permissions: ['registry:sync:write'], installationId: 'alpha' })
-    const sole = await granted(await token('agent-server', { scope: 'registry:sync:write' }))
+    await store.grantMachineClientAudience({ clientId: 'alpha_agent-server', audience: 'hive-registry', permissions: ['registry:sync:write'], installationId: 'alpha' })
+    const sole = await granted(await token('alpha_agent-server', { scope: 'registry:sync:write' }))
     expect(sole.claims).toMatchObject({ aud: 'hive-registry', permissions: ['registry:sync:write'] })
     expect(sole.body.expires_in).toBe(900)
 
-    await store.grantMachineClientAudience({ clientId: 'agent-server', audience: 'magnus@alpha', permissions: ['magnus:nodes:read'], installationId: 'alpha' })
-    expect(await refusal(await token('agent-server', { scope: 'registry:sync:write' }))).toMatchObject({ status: 400, error: 'invalid_target', error_description: expect.stringContaining('audience is required') })
-    expect((await granted(await token('agent-server', { audience: 'magnus@alpha', scope: 'registry:sync:write magnus:nodes:read' }))).claims).toMatchObject({ aud: 'magnus@alpha', permissions: ['magnus:nodes:read'] })
-    expect((await granted(await token('agent-server', { audience: 'hive-registry', scope: 'registry:sync:write magnus:nodes:read' }))).claims).toMatchObject({ aud: 'hive-registry', permissions: ['registry:sync:write'] })
+    await store.grantMachineClientAudience({ clientId: 'alpha_agent-server', audience: 'magnus@alpha', permissions: ['magnus:nodes:read'], installationId: 'alpha' })
+    expect(await refusal(await token('alpha_agent-server', { scope: 'registry:sync:write' }))).toMatchObject({ status: 400, error: 'invalid_target', error_description: expect.stringContaining('audience is required') })
+    expect((await granted(await token('alpha_agent-server', { audience: 'magnus@alpha', scope: 'registry:sync:write magnus:nodes:read' }))).claims).toMatchObject({ aud: 'magnus@alpha', permissions: ['magnus:nodes:read'] })
+    expect((await granted(await token('alpha_agent-server', { audience: 'hive-registry', scope: 'registry:sync:write magnus:nodes:read' }))).claims).toMatchObject({ aud: 'hive-registry', permissions: ['registry:sync:write'] })
   })
 
   it('stops at once when the grant is revoked', async () => {
-    await store.grantMachineClientAudience({ clientId: 'collector', audience: 'hivemem@alpha', permissions: ['hivemem:usage:read'], installationId: 'alpha' })
+    await store.grantMachineClientAudience({ clientId: 'collector', audience: 'hivemem@alpha', permissions: ['hivemem:usage:read'] })
     expect((await token('collector', { audience: 'hivemem@alpha' })).status).toBe(200)
-    expect(await store.revokeMachineClientAudience('collector', 'hivemem@alpha', 'alpha')).toBe(true)
-    expect(await store.revokeMachineClientAudience('collector', 'hivemem@alpha', 'alpha')).toBe(false)
+    expect(await store.revokeMachineClientAudience('collector', 'hivemem@alpha')).toBe(true)
+    expect(await store.revokeMachineClientAudience('collector', 'hivemem@alpha')).toBe(false)
     expect(await refusal(await token('collector', { audience: 'hivemem@alpha' }))).toMatchObject({ error: 'invalid_target' })
     expect((await token('collector')).status).toBe(200)
   })
 })
 
 describe('the policy store', () => {
-  const owned = { clientId: 'agent-server', audience: 'hivemem@alpha', permissions: ['hivemem:usage:read'], installationId: 'alpha' }
+  const owned = { clientId: 'alpha_agent-server', audience: 'hivemem@alpha', permissions: ['hivemem:usage:read'], installationId: 'alpha' }
 
   it('refuses what the installation guard forbids and writes nothing', async () => {
     for (const grant of [
@@ -149,19 +168,31 @@ describe('the policy store', () => {
     // The environment's audience and the built-in clients are not the store's to change.
     await expect(store.grantMachineClientAudience({ clientId: 'collector', audience: 'collector-api', permissions: ['collector:admin'] })).rejects.toThrow(/it wins/)
     await expect(store.grantMachineClientAudience({ clientId: 'hive-router', audience: 'hive-registry', permissions: [] })).rejects.toThrow(/built-in/)
+    // An installation names only its own clients: not another installation's, not one the
+    // environment gives a policy, not a client of this server.
+    await expect(store.grantMachineClientAudience({ ...owned, audience: 'hivemem@beta', installationId: 'beta' })).rejects.toThrow(/only its own clients/)
+    await expect(store.grantMachineClientAudience({ ...owned, clientId: 'collector' })).rejects.toThrow(/environment policy/)
+    await expect(store.grantMachineClientAudience({ ...owned, clientId: 'plain' })).rejects.toThrow(/only its own clients/)
+    await expect(store.grantTokenExchangeAudience({ ...owned, clientId: 'plain' })).rejects.toThrow(/only its own clients/)
+    await expect(store.grantTokenExchangeAudience({ ...owned, audience: 'hivemem@beta', installationId: 'beta' })).rejects.toThrow(/only its own clients/)
     expect(await harness.prisma.machineClientAudienceGrant.count()).toBe(0)
     expect(await harness.prisma.browserClientPolicy.count()).toBe(0)
     expect(await harness.prisma.tokenExchangePolicy.count()).toBe(0)
-    expect(await refusal(await token('agent-server', { audience: 'oathweave' }))).toMatchObject({ error: 'invalid_target' })
+    expect((await granted(await token('alpha_agent-server', { audience: 'oathweave', scope: 'iam:users:read' }))).claims).toMatchObject({ permissions: [] })
   })
 
   it('ignores a row that reaches the table some other way and breaks the guard', async () => {
     await harness.prisma.machineClientAudienceGrant.createMany({
       data: [
-        { clientId: 'agent-server', audience: 'oathweave', permissions: JSON.stringify(['iam:users:write']), installationId: 'alpha' },
-        { clientId: 'agent-server', audience: 'hivemem@alpha', permissions: JSON.stringify(['iam:users:write']), installationId: 'alpha' },
-        { clientId: 'agent-server', audience: 'hivemem@beta', permissions: 'not json', installationId: 'beta' },
-        { clientId: 'agent-server', audience: 'magnus@alpha', permissions: JSON.stringify(['magnus:nodes:read']), installationId: 'alpha' },
+        { clientId: 'alpha_agent-server', audience: 'oathweave', permissions: JSON.stringify(['iam:users:write']), installationId: 'alpha' },
+        { clientId: 'alpha_agent-server', audience: 'hivemem@alpha', permissions: JSON.stringify(['iam:users:write']), installationId: 'alpha' },
+        { clientId: 'alpha_agent-server', audience: 'hivemem@beta', permissions: 'not json', installationId: 'beta' },
+        { clientId: 'alpha_agent-server', audience: 'magnus@alpha', permissions: JSON.stringify(['magnus:nodes:read']), installationId: 'alpha' },
+        // Rows for clients that are not the installation's own: one with an environment policy,
+        // one of this server, and one of another installation that already has grants.
+        { clientId: 'collector', audience: 'hivemem@alpha', permissions: JSON.stringify(['hivemem:usage:read']), installationId: 'alpha' },
+        { clientId: 'plain', audience: 'hive-registry', permissions: JSON.stringify(['registry:sync:write']), issuer: 'browser', installationId: 'beta' },
+        { clientId: 'alpha_agent-server', audience: 'hive-registry', permissions: JSON.stringify(['registry:sync:write']), installationId: 'beta' },
       ],
     })
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
@@ -169,43 +200,83 @@ describe('the policy store', () => {
       await policyRegistry.refresh()
       await policyRegistry.refresh()
       // Each ignored row is reported once, not on every reload.
-      expect(warn).toHaveBeenCalledTimes(3)
+      expect(warn).toHaveBeenCalledTimes(6)
     } finally {
       warn.mockRestore()
     }
-    expect(policyRegistry.machineAudiences('agent-server')).toEqual(['magnus@alpha'])
-    expect(await refusal(await token('agent-server', { audience: 'oathweave', scope: 'iam:users:write' }))).toMatchObject({ error: 'invalid_target' })
-    expect(await refusal(await token('agent-server', { audience: 'hivemem@alpha', scope: 'iam:users:write' }))).toMatchObject({ error: 'invalid_target' })
-    expect((await granted(await token('agent-server', { scope: 'iam:users:write magnus:nodes:read' }))).claims).toMatchObject({ aud: 'magnus@alpha', permissions: ['magnus:nodes:read'] })
+    expect(policyRegistry.machineAudiences('alpha_agent-server')).toEqual(['magnus@alpha'])
+    expect(policyRegistry.machineAudiences('collector')).toEqual(['collector-api'])
+    expect(policyRegistry.machineAudiences('plain')).toEqual([])
+    expect(policyRegistry.machineIssuer('plain')).toBe('native')
+    expect((await granted(await token('collector'))).claims.aud).toBe('collector-api')
+    expect((await granted(await token('plain'))).claims.aud).toBeUndefined()
+    expect(await refusal(await token('alpha_agent-server', { audience: 'oathweave', scope: 'iam:users:write' }))).toMatchObject({ error: 'invalid_target' })
+    expect(await refusal(await token('alpha_agent-server', { audience: 'hivemem@alpha', scope: 'iam:users:write' }))).toMatchObject({ error: 'invalid_target' })
+    expect((await granted(await token('alpha_agent-server', { scope: 'iam:users:write magnus:nodes:read' }))).claims).toMatchObject({ aud: 'magnus@alpha', permissions: ['magnus:nodes:read'] })
+  })
+
+  it('keeps a finished load when a later one fails', async () => {
+    await harness.prisma.machineClientAudienceGrant.create({ data: { clientId: 'plain', audience: 'archive', permissions: '[]' } })
+    const { prisma } = await import('../db/client.js')
+    const real = prisma.machineClientAudienceGrant.findMany.bind(prisma.machineClientAudienceGrant)
+    let calls = 0
+    const spy = vi.spyOn(prisma.machineClientAudienceGrant, 'findMany').mockImplementation(((args: never) => {
+      calls += 1
+      // The first load reads the row but finishes late; the second starts after it and fails.
+      if (calls === 1) return new Promise((resolve, reject) => setTimeout(() => real(args).then(resolve, reject), 50))
+      return Promise.reject(new Error('database is busy'))
+    }) as never)
+    try {
+      const first = policyRegistry.refresh()
+      await expect(policyRegistry.refresh()).rejects.toThrow(/busy/)
+      await first
+    } finally {
+      spy.mockRestore()
+    }
+    expect(calls).toBe(2)
+    expect(policyRegistry.machineAudiences('plain')).toEqual(['archive'])
+    // An older load never replaces a newer one.
+    await harness.prisma.machineClientAudienceGrant.deleteMany()
+    await policyRegistry.refresh()
+    expect(policyRegistry.machineAudiences('plain')).toEqual([])
   })
 
   it('never moves a policy from one owner to another', async () => {
-    await store.grantMachineClientAudience({ clientId: 'agent-server', audience: 'hive-registry', permissions: ['registry:sync:write'], installationId: 'alpha' })
-    await expect(store.grantMachineClientAudience({ clientId: 'agent-server', audience: 'hive-registry', permissions: ['registry:sync:write', 'registry:admin:write'], installationId: 'beta' })).rejects.toThrow(/belongs to installation alpha/)
-    await expect(store.grantMachineClientAudience({ clientId: 'agent-server', audience: 'hive-registry', permissions: [] })).rejects.toThrow(/belongs to installation alpha/)
-    await expect(store.revokeMachineClientAudience('agent-server', 'hive-registry', 'beta')).rejects.toThrow(/belongs to installation alpha/)
-    await expect(store.revokeMachineClientAudience('agent-server', 'hive-registry')).rejects.toThrow(/belongs to installation alpha/)
+    await store.grantMachineClientAudience({ clientId: 'alpha_agent-server', audience: 'hive-registry', permissions: ['registry:sync:write'], installationId: 'alpha' })
+    await expect(store.grantMachineClientAudience({ clientId: 'alpha_agent-server', audience: 'hive-registry', permissions: ['registry:sync:write', 'registry:admin:write'], installationId: 'beta' })).rejects.toThrow(/only its own clients/)
+    await expect(store.grantMachineClientAudience({ clientId: 'alpha_agent-server', audience: 'hive-registry', permissions: [] })).rejects.toThrow(/belongs to installation alpha/)
+    await expect(store.revokeMachineClientAudience('alpha_agent-server', 'hive-registry', 'beta')).rejects.toThrow(/belongs to installation alpha/)
+    await expect(store.revokeMachineClientAudience('alpha_agent-server', 'hive-registry')).rejects.toThrow(/belongs to installation alpha/)
+    // Nor does another owner add an audience beside it (which would make the client's requests ambiguous).
+    await expect(store.grantMachineClientAudience({ clientId: 'alpha_agent-server', audience: 'archive', permissions: [] })).rejects.toThrow(/has policies of installation alpha/)
+    await store.grantMachineClientAudience({ clientId: 'plain', audience: 'archive', permissions: [] })
+    expect(await harness.prisma.machineClientAudienceGrant.count()).toBe(2)
+    expect((await granted(await token('alpha_agent-server'))).claims.aud).toBe('hive-registry')
     // Its owner may change it.
-    await store.grantMachineClientAudience({ clientId: 'agent-server', audience: 'hive-registry', permissions: ['registry:sync:write', 'registry:observations:write'], lifetimeSeconds: 300, installationId: 'alpha' })
-    expect((await granted(await token('agent-server', { scope: 'registry:observations:write' }))).body).toMatchObject({ expires_in: 300, scope: 'registry:observations:write' })
+    await store.grantMachineClientAudience({ clientId: 'alpha_agent-server', audience: 'hive-registry', permissions: ['registry:sync:write', 'registry:observations:write'], lifetimeSeconds: 300, installationId: 'alpha' })
+    expect((await granted(await token('alpha_agent-server', { scope: 'registry:observations:write' }))).body).toMatchObject({ expires_in: 300, scope: 'registry:observations:write' })
     // A client's tokens come from one issuer.
-    await expect(store.grantMachineClientAudience({ clientId: 'agent-server', audience: 'magnus@alpha', permissions: [], issuer: 'browser', installationId: 'alpha' })).rejects.toThrow(/issuer/)
+    await expect(store.grantMachineClientAudience({ clientId: 'alpha_agent-server', audience: 'magnus@alpha', permissions: [], issuer: 'browser', installationId: 'alpha' })).rejects.toThrow(/issuer/)
   })
 
   it('removes everything an installation owns, and nothing else', async () => {
-    await store.grantMachineClientAudience({ clientId: 'collector', audience: 'hivemem@alpha', permissions: ['hivemem:usage:read'], installationId: 'alpha' })
-    await store.grantMachineClientAudience({ clientId: 'collector', audience: 'hivemem@beta', permissions: ['hivemem:usage:read'], installationId: 'beta' })
+    await store.grantMachineClientAudience(owned)
+    await store.grantMachineClientAudience({ clientId: 'collector', audience: 'hivemem@beta', permissions: ['hivemem:usage:read'] })
     await store.grantMachineClientAudience({ clientId: 'collector', audience: 'archive', permissions: ['archive:read'] })
     await store.setBrowserClientPolicy({ clientId: 'hivexui-agents--alpha', audience: 'hivexui@alpha', permissions: ['magnus:nodes:read'], installationId: 'alpha' })
-    await store.grantTokenExchangeAudience({ clientId: 'collector', audience: 'hivemem@alpha', permissions: ['hivemem:memories:read'], installationId: 'alpha' })
+    await store.grantTokenExchangeAudience({ ...owned, permissions: ['hivemem:memories:read'] })
+    await store.grantTokenExchangeAudience({ clientId: 'collector', audience: 'archive', permissions: ['archive:read'] })
     expect(policyRegistry.isBrowserClient('hivexui-agents--alpha')).toBe(true)
-    expect(policyRegistry.tokenExchangePolicy('collector')).toBeDefined()
+    expect(policyRegistry.tokenExchangePolicy('alpha_agent-server')).toBeDefined()
+    expect((await granted(await token('alpha_agent-server'))).claims.aud).toBe('hivemem@alpha')
 
     expect(await store.removeInstallationPolicies('alpha')).toBe(3)
+    expect(policyRegistry.machineAudiences('alpha_agent-server')).toEqual([])
     expect(policyRegistry.machineAudiences('collector')).toEqual(['collector-api', 'hivemem@beta', 'archive'])
     expect(policyRegistry.isBrowserClient('hivexui-agents--alpha')).toBe(false)
-    expect(policyRegistry.tokenExchangePolicy('collector')).toBeUndefined()
-    expect(await refusal(await token('collector', { audience: 'hivemem@alpha' }))).toMatchObject({ error: 'invalid_target' })
+    expect(policyRegistry.tokenExchangePolicy('alpha_agent-server')).toBeUndefined()
+    expect(policyRegistry.tokenExchangePolicy('collector')).toBeDefined()
+    expect((await granted(await token('alpha_agent-server'))).claims.aud).toBeUndefined()
     expect((await token('collector', { audience: 'hivemem@beta' })).status).toBe(200)
     // This server's own stored grant is not held to the installation guard.
     expect((await granted(await token('collector', { audience: 'archive', scope: 'archive:read' }))).claims).toMatchObject({ aud: 'archive', permissions: ['archive:read'] })

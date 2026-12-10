@@ -509,8 +509,10 @@ export async function exchangeClientCredentials(
   }
 
   // An empty field is no field (RFC 6749 §3.2: parameters sent without a value are omitted).
-  const requestedAudience = audience === '' ? undefined : audience
+  // A client with no audience to choose from (no environment audience, no stored grant) has the
+  // field ignored, as it always was.
   const { policyRegistry } = await import('./policy-registry.js')
+  const requestedAudience = audience === '' || policyRegistry.machineAudiences(clientId).length === 0 ? undefined : audience
   const resolved = policyRegistry.machineClientPolicy(clientId, requestedAudience)
   if (!resolved.ok) {
     const message = resolved.reason === 'audience_required'

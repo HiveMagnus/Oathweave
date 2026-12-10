@@ -3,7 +3,7 @@
  * route calls it yet; the installation join ceremony will.
  *
  * Every write is checked by the registry first (shape, reserved clients, the installation guard,
- * and the environment layer, which wins), and never moves a row from one owner to another: a row
+ * who owns the client, and the environment layer, which wins), and never moves a row from one owner to another: a row
  * an installation wrote is changed only by that installation, and a row without an installation
  * only by a caller that names none. After a write the registry is reloaded, so the change is in
  * force when the call returns. A refused write throws PolicyRefusedError and changes nothing.
@@ -12,7 +12,7 @@
  */
 import { env } from '../config/env.js'
 import { prisma } from '../db/client.js'
-import { issuerForClient } from './browser-policies.js'
+import { browserIssuer } from './browser-policies.js'
 import {
   policyRegistry,
   PolicyRefusedError,
@@ -23,7 +23,6 @@ import {
   type TokenExchangeGrant,
   type TokenExchangeGrantInput,
 } from './policy-registry.js'
-import { ENROLLMENT_ACTOR } from './token-exchange-policy.js'
 
 export { PolicyRefusedError }
 
@@ -39,7 +38,7 @@ function assertSameOwner(existing: { installationId: string | null } | null, ins
 /** Tokens of a browser client, or of a machine client on the browser issuer, need a usable IAM_BROWSER_ISSUER. */
 function assertBrowserIssuerUsable(): void {
   try {
-    issuerForClient(ENROLLMENT_ACTOR, env.JWT_ISSUER)
+    browserIssuer(env.JWT_ISSUER)
   } catch {
     throw new PolicyRefusedError('this policy needs the browser issuer: set IAM_BROWSER_ISSUER (or JWT_ISSUER) to an HTTPS issuer URL first')
   }
@@ -52,6 +51,7 @@ export async function grantMachineClientAudience(input: MachineAudienceGrantInpu
   await prisma.$transaction(async (tx) => {
     const rows = await tx.machineClientAudienceGrant.findMany({ where: { clientId: grant.clientId } })
     assertSameOwner(rows.find((row) => row.audience === grant.audience) ?? null, grant.installationId, `The grant of ${grant.audience} to ${grant.clientId}`)
+    policyRegistry.assertOneOwner(rows, grant)
     // A client's tokens come from one issuer.
     const other = rows.find((row) => row.audience !== grant.audience && row.issuer !== grant.issuer)
     if (other) throw new PolicyRefusedError(`${grant.clientId} already uses the ${other.issuer} issuer; a grant cannot change it`)
@@ -110,6 +110,7 @@ export async function grantTokenExchangeAudience(input: TokenExchangeGrantInput)
   const grant = policyRegistry.checkTokenExchangeGrant(input)
   await prisma.$transaction(async (tx) => {
     const where = { clientId_audience: { clientId: grant.clientId, audience: grant.audience } }
+    policyRegistry.assertOneOwner(await tx.tokenExchangePolicy.findMany({ where: { clientId: grant.clientId } }), grant)
     assertSameOwner(await tx.tokenExchangePolicy.findUnique({ where }), grant.installationId, `The token exchange policy of ${grant.clientId} for ${grant.audience}`)
     const data = {
       permissions: JSON.stringify(grant.permissions),

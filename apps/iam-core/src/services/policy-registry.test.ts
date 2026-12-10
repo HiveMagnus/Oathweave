@@ -56,9 +56,11 @@ describe('with an empty database layer', () => {
   it('refuses any audience a client was not given, and accepts the one it has', () => {
     expect(policyRegistry.machineClientPolicy('collector', 'collector-api')).toMatchObject({ ok: true, source: 'environment', policy: { audience: 'collector-api' } })
     expect(policyRegistry.machineClientPolicy('collector', 'hivemem@alpha')).toEqual({ ok: false, reason: 'audience_not_granted' })
-    expect(policyRegistry.machineClientPolicy('unlisted', 'anything')).toEqual({ ok: false, reason: 'audience_not_granted' })
-    // hive-router's tokens carry no audience, so no name matches it.
-    expect(policyRegistry.machineClientPolicy('hive-router', 'oathweave')).toEqual({ ok: false, reason: 'audience_not_granted' })
+    // A client with no audience at all has nothing to choose from: the field is ignored, as it
+    // always was. hive-router's tokens carry no audience; `unlisted` has no policy.
+    expect(policyRegistry.machineClientPolicy('unlisted', 'anything')).toEqual({ ok: true, policy: undefined, source: undefined })
+    expect(policyRegistry.machineClientPolicy('hive-router', 'oathweave')).toStrictEqual(policyRegistry.machineClientPolicy('hive-router'))
+    expect(policyRegistry.machineClientPolicy('hive-router', 'oathweave')).toMatchObject({ ok: true, source: 'builtin' })
     expect(policyRegistry.machineClientPolicy('security-exporter', 'hive-router')).toMatchObject({ ok: true, source: 'builtin' })
   })
 })
@@ -67,8 +69,8 @@ describe('machine client audience grants', () => {
   it('adds audiences to a client and leaves its environment policy in force', () => {
     expect(policyRegistry.replaceDatabaseLayer({
       machineGrants: [
-        { clientId: 'collector', audience: 'hivemem@alpha', permissions: ['hivemem:usage:read'], lifetimeSeconds: 300, installationId: 'alpha' },
-        { clientId: 'collector', audience: 'hivemem@beta', permissions: ['hivemem:usage:read', 'hivemem:audit:read'], installationId: 'beta' },
+        { clientId: 'collector', audience: 'hivemem@alpha', permissions: ['hivemem:usage:read'], lifetimeSeconds: 300 },
+        { clientId: 'collector', audience: 'hivemem@beta', permissions: ['hivemem:usage:read', 'hivemem:audit:read'] },
       ],
     })).toEqual([])
     // No audience asked for: the environment policy, the same object as before.
@@ -84,18 +86,18 @@ describe('machine client audience grants', () => {
   })
 
   it('gives a client without an environment policy its only grant, and asks for the audience once it has several', () => {
-    policyRegistry.replaceDatabaseLayer({ machineGrants: [{ clientId: 'agent-server', audience: 'hive-registry', permissions: ['registry:sync:write'], installationId: 'alpha' }] })
-    expect(policyRegistry.machineClientPolicy('agent-server')).toMatchObject({ ok: true, source: 'database', policy: { audience: 'hive-registry' } })
-    expect(policyRegistry.defaultMachineClientPolicy('agent-server')).toMatchObject({ audience: 'hive-registry' })
+    policyRegistry.replaceDatabaseLayer({ machineGrants: [{ clientId: 'alpha_agent-server', audience: 'hive-registry', permissions: ['registry:sync:write'], installationId: 'alpha' }] })
+    expect(policyRegistry.machineClientPolicy('alpha_agent-server')).toMatchObject({ ok: true, source: 'database', policy: { audience: 'hive-registry' } })
+    expect(policyRegistry.defaultMachineClientPolicy('alpha_agent-server')).toMatchObject({ audience: 'hive-registry' })
     policyRegistry.replaceDatabaseLayer({
       machineGrants: [
-        { clientId: 'agent-server', audience: 'hive-registry', permissions: ['registry:sync:write'], installationId: 'alpha' },
-        { clientId: 'agent-server', audience: 'magnus@alpha', permissions: ['magnus:nodes:read'], installationId: 'alpha' },
+        { clientId: 'alpha_agent-server', audience: 'hive-registry', permissions: ['registry:sync:write'], installationId: 'alpha' },
+        { clientId: 'alpha_agent-server', audience: 'magnus@alpha', permissions: ['magnus:nodes:read'], installationId: 'alpha' },
       ],
     })
-    expect(policyRegistry.machineClientPolicy('agent-server')).toEqual({ ok: false, reason: 'audience_required' })
-    expect(policyRegistry.defaultMachineClientPolicy('agent-server')).toBeUndefined()
-    expect(policyRegistry.machineClientPolicy('agent-server', 'magnus@alpha')).toMatchObject({ ok: true, policy: { permissions: ['magnus:nodes:read'] } })
+    expect(policyRegistry.machineClientPolicy('alpha_agent-server')).toEqual({ ok: false, reason: 'audience_required' })
+    expect(policyRegistry.defaultMachineClientPolicy('alpha_agent-server')).toBeUndefined()
+    expect(policyRegistry.machineClientPolicy('alpha_agent-server', 'magnus@alpha')).toMatchObject({ ok: true, policy: { permissions: ['magnus:nodes:read'] } })
   })
 
   it('lets the environment win: its audience, its issuer and the built-in clients cannot be changed', () => {
@@ -125,16 +127,19 @@ describe('machine client audience grants', () => {
   it('keeps one issuer per client and reports the clients on the browser issuer', () => {
     const refused = policyRegistry.replaceDatabaseLayer({
       machineGrants: [
-        { clientId: 'relay', audience: 'relay@alpha', permissions: [], issuer: 'browser', installationId: 'alpha' },
-        { clientId: 'relay', audience: 'hive-registry', permissions: [], issuer: 'native', installationId: 'alpha' },
-        { clientId: 'relay', audience: 'relay@alpha', permissions: [], issuer: 'browser', installationId: 'alpha' },
+        { clientId: 'alpha_relay', audience: 'relay@alpha', permissions: [], issuer: 'browser', installationId: 'alpha' },
+        { clientId: 'alpha_relay', audience: 'hive-registry', permissions: [], issuer: 'native', installationId: 'alpha' },
+        { clientId: 'alpha_relay', audience: 'relay@alpha', permissions: [], issuer: 'browser', installationId: 'alpha' },
       ],
     })
     expect(refused).toHaveLength(2)
-    expect(policyRegistry.machineIssuer('relay')).toBe('browser')
-    expect(policyRegistry.browserIssuedMachineClients()).toEqual(['studio', 'relay'])
-    expect(browserIssuedMachineClients()).toEqual(['studio', 'relay'])
-    expect(issuerForClient('relay', 'native-identity')).toBe('https://identity.example.com')
+    expect(policyRegistry.machineIssuer('alpha_relay')).toBe('browser')
+    expect(policyRegistry.browserIssuedMachineClients()).toEqual(['studio', 'alpha_relay'])
+    expect(policyRegistry.storedMachineIssuer('alpha_relay')).toBe('browser')
+    expect(policyRegistry.storedMachineIssuer('studio')).toBeUndefined()
+    // The environment's list, and the issuer of a person's token for the client, do not move.
+    expect(browserIssuedMachineClients()).toEqual(['studio'])
+    expect(issuerForClient('alpha_relay', 'native-identity')).toBe('native-identity')
     expect(policyRegistry.acceptedIssuers('native-identity')).toEqual(['native-identity', 'https://identity.example.com'])
   })
 })
@@ -180,10 +185,10 @@ describe('stored token-exchange policies', () => {
   it('add audiences to a client, each with its own subject rules', () => {
     expect(policyRegistry.replaceDatabaseLayer({
       tokenExchangeGrants: [
-        { clientId: 'gateway', audience: 'hivemem@alpha', permissions: ['hivemem:memories:read'], lifetimeSeconds: 60, actors: ['agent-runner'], subjectAudiences: ['emberpath@alpha'], subjectTokenTypes: ['access_token', 'refresh_token'], installationId: 'alpha' },
+        { clientId: 'gateway', audience: 'hivemem@alpha', permissions: ['hivemem:memories:read'], lifetimeSeconds: 60, actors: ['agent-runner'], subjectAudiences: ['emberpath@alpha'], subjectTokenTypes: ['access_token', 'refresh_token'] },
         // The environment policy already sets this audience.
         { clientId: 'gateway', audience: 'memory', permissions: ['memory:write'] },
-        { clientId: 'fresh', audience: 'hivemem@alpha', permissions: ['hivemem:memories:read'], subjectTokenTypes: ['refresh_token'], installationId: 'alpha' },
+        { clientId: 'alpha_fresh', audience: 'hivemem@alpha', permissions: ['hivemem:memories:read'], subjectTokenTypes: ['refresh_token'], installationId: 'alpha' },
         { clientId: 'hive-router', audience: 'hivemem', permissions: ['hivemem:memories:read'] },
         { clientId: 'oathweave-enrollment', audience: 'hivemem', permissions: ['hivemem:memories:read'] },
       ],
@@ -196,9 +201,9 @@ describe('stored token-exchange policies', () => {
       permissions: ['hivemem:memories:read'], lifetimeSeconds: 60, actors: ['agent-runner'],
       subject: { audiences: ['emberpath@alpha'], tokenTypes: ['access_token', 'refresh_token'] },
     })
-    expect(policyRegistry.tokenExchangePolicy('fresh')).toMatchObject({ subjectAudiences: [], subjectTokenTypes: ['refresh_token'], builtin: false })
+    expect(policyRegistry.tokenExchangePolicy('alpha_fresh')).toMatchObject({ subjectAudiences: [], subjectTokenTypes: ['refresh_token'], builtin: false })
     expect(policyRegistry.tokenExchangePolicy('hive-router')!.audiences).toBe(BUILTIN_TOKEN_EXCHANGE_POLICIES['hive-router']!.audiences)
-    expect(policyRegistry.databaseTokenExchangeParties().sort()).toEqual(['agent-runner', 'fresh', 'gateway'])
+    expect(policyRegistry.databaseTokenExchangeParties().sort()).toEqual(['agent-runner', 'alpha_fresh', 'gateway'])
   })
 })
 
@@ -220,9 +225,9 @@ describe('the installation guard', () => {
 
   it('holds for every kind of stored policy, when written and when loaded', () => {
     const owned = { installationId: 'alpha' }
-    const machine = { clientId: 'agent-server', audience: 'hivemem@alpha', permissions: ['hivemem:usage:read'], ...owned }
+    const machine = { clientId: 'alpha_agent-server', audience: 'hivemem@alpha', permissions: ['hivemem:usage:read'], ...owned }
     const browser = { clientId: 'hivexui-agents--alpha', audience: 'hivexui@alpha', permissions: ['magnus:nodes:read'], ...owned }
-    const exchange = { clientId: 'agent-server', audience: 'hivemem@alpha', permissions: ['hivemem:memories:read'], subjectAudiences: ['emberpath@alpha'], ...owned }
+    const exchange = { clientId: 'alpha_agent-server', audience: 'hivemem@alpha', permissions: ['hivemem:memories:read'], subjectAudiences: ['emberpath@alpha'], ...owned }
     expect(() => policyRegistry.checkMachineGrant(machine)).not.toThrow()
     expect(() => policyRegistry.checkBrowserPolicy(browser)).not.toThrow()
     expect(() => policyRegistry.checkTokenExchangeGrant(exchange)).not.toThrow()
@@ -252,12 +257,31 @@ describe('the installation guard', () => {
     for (const row of breaking.browserPolicies) expect(() => policyRegistry.checkBrowserPolicy(row)).toThrow(PolicyRefusedError)
     for (const row of breaking.tokenExchangeGrants) expect(() => policyRegistry.checkTokenExchangeGrant(row)).toThrow(PolicyRefusedError)
 
+    // An installation names only its own clients, when written and when loaded: not another
+    // installation's, not a client of this server, not one the environment gives a policy.
+    const foreign = {
+      machineGrants: [{ ...machine, clientId: 'beta_agent-server' }, { ...machine, clientId: 'agent-server' }, { ...machine, clientId: 'alpha_' }, { ...machine, clientId: 'collector' }],
+      tokenExchangeGrants: [{ ...exchange, clientId: 'beta_agent-server' }, { ...exchange, clientId: 'agent-server' }, { ...exchange, clientId: 'gateway' }],
+    }
+    for (const row of foreign.machineGrants) expect(() => policyRegistry.checkMachineGrant(row), row.clientId).toThrow(PolicyRefusedError)
+    for (const row of foreign.tokenExchangeGrants) expect(() => policyRegistry.checkTokenExchangeGrant(row), row.clientId).toThrow(PolicyRefusedError)
+    expect(policyRegistry.replaceDatabaseLayer(foreign)).toHaveLength(7)
+    expect(policyRegistry.machineAudiences('collector')).toEqual(['collector-api'])
+    // All stored policies of one kind for a client have one owner: the oldest row's.
+    expect(policyRegistry.replaceDatabaseLayer({
+      machineGrants: [machine, { clientId: machine.clientId, audience: 'archive', permissions: [] }, { clientId: 'shared', audience: 'archive', permissions: [] }, { ...machine, clientId: 'shared' }],
+      tokenExchangeGrants: [{ clientId: exchange.clientId, audience: 'archive', permissions: ['archive:read'] }, exchange],
+    })).toHaveLength(3)
+    expect(policyRegistry.machineAudiences(machine.clientId)).toEqual(['hivemem@alpha'])
+    expect(policyRegistry.machineAudiences('shared')).toEqual(['archive'])
+    expect(Object.keys(policyRegistry.tokenExchangePolicy(exchange.clientId)!.audiences)).toEqual(['archive'])
+
     // Rows that reached the tables some other way grant nothing.
     expect(policyRegistry.replaceDatabaseLayer(breaking)).toHaveLength(12)
-    expect(policyRegistry.machineClientPolicy('agent-server')).toEqual({ ok: true, policy: undefined, source: undefined })
-    expect(policyRegistry.machinePermissionCeiling('agent-server')).toEqual([])
+    expect(policyRegistry.machineClientPolicy('alpha_agent-server')).toEqual({ ok: true, policy: undefined, source: undefined })
+    expect(policyRegistry.machinePermissionCeiling('alpha_agent-server')).toEqual([])
     expect(policyRegistry.browserPolicy('hivexui-agents--alpha')).toBeUndefined()
-    expect(policyRegistry.tokenExchangePolicy('agent-server')).toBeUndefined()
+    expect(policyRegistry.tokenExchangePolicy('alpha_agent-server')).toBeUndefined()
 
     // The same rows without an installation are this server's own: not subject to the guard.
     expect(policyRegistry.replaceDatabaseLayer({
@@ -270,23 +294,23 @@ describe('the installation guard', () => {
   it('refuses malformed rows: wildcards, unknown fields, bad identifiers, lifetimes out of range', () => {
     const refused = policyRegistry.replaceDatabaseLayer({
       machineGrants: [
-        { clientId: 'agent-server', audience: 'hive-registry', permissions: ['*'] },
-        { clientId: 'agent-server', audience: 'hive-registry', permissions: [], lifetimeSeconds: 3601 },
+        { clientId: 'alpha_agent-server', audience: 'hive-registry', permissions: ['*'] },
+        { clientId: 'alpha_agent-server', audience: 'hive-registry', permissions: [], lifetimeSeconds: 3601 },
         { clientId: 'agent server', audience: 'hive-registry', permissions: [] },
-        { clientId: 'agent-server', audience: 'hive-registry', permissions: [], installationId: 'Not Valid' },
-        { clientId: 'agent-server', audience: 'hive-registry', permissions: [], extra: true },
-        { clientId: 'agent-server', audience: 'hive-registry', permissions: undefined, issuer: 'https://identity.example.com' },
+        { clientId: 'alpha_agent-server', audience: 'hive-registry', permissions: [], installationId: 'Not Valid' },
+        { clientId: 'alpha_agent-server', audience: 'hive-registry', permissions: [], extra: true },
+        { clientId: 'alpha_agent-server', audience: 'hive-registry', permissions: undefined, issuer: 'https://identity.example.com' },
         'not a row',
       ],
       tokenExchangeGrants: [
-        { clientId: 'agent-server', audience: 'hive-registry', permissions: [] },
-        { clientId: 'agent-server', audience: 'hive-registry', permissions: ['registry:sync:write'], lifetimeSeconds: 901 },
-        { clientId: 'agent-server', audience: 'hive-registry', permissions: ['registry:sync:write'], subjectTokenTypes: ['id_token'] },
-        { clientId: 'agent-server', audience: 'hive-registry', permissions: ['registry:sync:write'], actors: ['not a client'] },
+        { clientId: 'alpha_agent-server', audience: 'hive-registry', permissions: [] },
+        { clientId: 'alpha_agent-server', audience: 'hive-registry', permissions: ['registry:sync:write'], lifetimeSeconds: 901 },
+        { clientId: 'alpha_agent-server', audience: 'hive-registry', permissions: ['registry:sync:write'], subjectTokenTypes: ['id_token'] },
+        { clientId: 'alpha_agent-server', audience: 'hive-registry', permissions: ['registry:sync:write'], actors: ['not a client'] },
       ],
     })
     expect(refused).toHaveLength(11)
-    expect(policyRegistry.machineGrants('agent-server')).toEqual([])
-    expect(policyRegistry.tokenExchangePolicy('agent-server')).toBeUndefined()
+    expect(policyRegistry.machineGrants('alpha_agent-server')).toEqual([])
+    expect(policyRegistry.tokenExchangePolicy('alpha_agent-server')).toBeUndefined()
   })
 })

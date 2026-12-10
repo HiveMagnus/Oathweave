@@ -37,7 +37,7 @@ describe('IAM_TOKEN_EXCHANGE_POLICIES', () => {
 })
 
 describe('stored token-exchange policies', () => {
-  const grant = { clientId: 'gateway', audience: 'hivemem@alpha', permissions: ['hivemem:memories:read'], installationId: 'alpha' }
+  const grant = { clientId: 'alpha_gateway', audience: 'hivemem@alpha', permissions: ['hivemem:memories:read'], installationId: 'alpha' }
 
   it('default like a configured audience: access-token subjects, five-minute tokens, no actors', () => {
     expect(tokenExchangeGrantSchema.parse(grant)).toEqual({ ...grant, lifetimeSeconds: 300, actors: [], subjectAudiences: [], subjectTokenTypes: ['access_token'] })
@@ -59,6 +59,10 @@ describe('stored token-exchange policies', () => {
       { ...grant, audience: 'hivemem' },
       { ...grant, audience: 'hivemem@beta' },
       { ...grant, subjectAudiences: ['emberpath'] },
+      // An installation names only its own clients.
+      { ...grant, clientId: 'gateway' },
+      { ...grant, clientId: 'beta_gateway' },
+      { ...grant, clientId: 'alpha_' },
     ]) {
       expect(() => policyRegistry.checkTokenExchangeGrant(refused), JSON.stringify(refused)).toThrow()
     }
@@ -67,9 +71,9 @@ describe('stored token-exchange policies', () => {
 
   it('make a policy for a client that has none configured, and leave the built-in one alone', () => {
     try {
-      expect(policyRegistry.tokenExchangePolicy('gateway')).toBeUndefined()
+      expect(policyRegistry.tokenExchangePolicy('alpha_gateway')).toBeUndefined()
       expect(policyRegistry.replaceDatabaseLayer({ tokenExchangeGrants: [grant, { ...grant, audience: 'hive-registry', permissions: ['registry:sync:write'], subjectTokenTypes: ['refresh_token'] }] })).toEqual([])
-      expect(policyRegistry.tokenExchangePolicy('gateway')).toEqual({
+      expect(policyRegistry.tokenExchangePolicy('alpha_gateway')).toEqual({
         subjectAudiences: [],
         subjectTokenTypes: ['access_token', 'refresh_token'],
         builtin: false,

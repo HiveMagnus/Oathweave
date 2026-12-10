@@ -31,11 +31,6 @@ function browserPolicyOf(clientId: string) {
   return browserClientPolicies[clientId] ?? storedPolicies().browserPolicies.get(clientId)
 }
 
-/** The issuer of a machine client's tokens: its environment policy's, else its stored grants'. */
-function machineIssuerOf(clientId: string): 'native' | 'browser' | undefined {
-  return machineClientPolicies[clientId]?.issuer ?? storedPolicies().machineGrants.get(clientId)?.[0]?.issuer
-}
-
 export function browserPermissions(
   clientId: string,
   granted: readonly string[],
@@ -77,29 +72,15 @@ export function browserAccessLifetime(
     : configured
 }
 
-/** Machine clients whose policy selects the browser issuer for their client_credentials tokens. */
+/** Machine clients whose environment policy selects the browser issuer for their client_credentials tokens. */
 export function browserIssuedMachineClients(): string[] {
-  const configured = Object.keys(machineClientPolicies).filter(
+  return Object.keys(machineClientPolicies).filter(
     (id) => machineClientPolicies[id]!.issuer === 'browser',
   )
-  const stored = [...storedPolicies().machineGrants.keys()].filter(
-    (id) => !Object.hasOwn(machineClientPolicies, id) && machineIssuerOf(id) === 'browser',
-  )
-  return [...configured, ...stored]
 }
 
-/** Keep native issuers stable while adding an HTTPS browser issuer. */
-export function issuerForClient(
-  clientId: string | undefined,
-  nativeIssuer: string,
-): string {
-  if (
-    !clientId ||
-    (!browserPolicyOf(clientId) &&
-      clientId !== 'oathweave-enrollment' &&
-      machineIssuerOf(clientId) !== 'browser')
-  )
-    return nativeIssuer
+/** The HTTPS browser issuer: IAM_BROWSER_ISSUER, else the native issuer. Throws when it is not usable. */
+export function browserIssuer(nativeIssuer: string): string {
   const issuer = process.env.IAM_BROWSER_ISSUER || nativeIssuer
   const url = new URL(issuer)
   if (
@@ -111,4 +92,25 @@ export function issuerForClient(
   )
     throw new Error('IAM_BROWSER_ISSUER must be an HTTPS issuer URL')
   return issuer
+}
+
+/**
+ * Keep native issuers stable while adding an HTTPS browser issuer. This is the issuer of a
+ * person's tokens for a client (and of an environment machine client's own). A machine policy
+ * counts only when it comes from the environment: a stored audience grant decides the issuer of
+ * that client's client_credentials tokens alone (token-service.ts, issuerForClientCredentials),
+ * never of a person's token.
+ */
+export function issuerForClient(
+  clientId: string | undefined,
+  nativeIssuer: string,
+): string {
+  if (
+    !clientId ||
+    (!browserPolicyOf(clientId) &&
+      clientId !== 'oathweave-enrollment' &&
+      machineClientPolicies[clientId]?.issuer !== 'browser')
+  )
+    return nativeIssuer
+  return browserIssuer(nativeIssuer)
 }
