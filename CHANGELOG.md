@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Rebuilds the suite container images with Node.js 26.15.0.
+
 ## [2.10.1] - 2026-12-04
 
 Upgrade to image `ghcr.io/cheftaco/oathweave:2.10.1`. No database migration. Upgrade every resource server that accepts this issuer's access tokens before making this issuer live.
