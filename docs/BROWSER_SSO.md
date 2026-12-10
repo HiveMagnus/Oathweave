@@ -54,6 +54,12 @@ window. Omitting `audience` requests a shell token. Product access expires withi
 fifteen minutes, and a refresh stops succeeding when the user loses access or
 the installation or browser session is suspended or revoked.
 
+To sign out from an Agent server, send a form POST to `/oauth/logout` with the
+linked `client_id` and the session's ID token as `id_token_hint`. The signed ID token
+identifies the Ops browser session, so the Agent server does not need to relay
+the Ops cookie. A `{"signedOut":true}` response confirms the session and its Agent
+browser grants are revoked.
+
 The added authorization-code binding migration is additive, but legacy binaries
 do not recognize its migration history. Rehearse storage recovery before applying
 it; binary rollback alone is not accepted. Preserve existing passkey RP/origin

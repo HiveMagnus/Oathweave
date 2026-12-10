@@ -229,7 +229,8 @@ it('binds Agent browser authorization to the Ops browser cookie as well as PKCE'
     body: JSON.stringify(authorization),
   })
   expect(authenticated.status).toBe(200)
-  expect(await authenticated.json()).toMatchObject({ code: expect.any(String), state: authorization.state, iss: api })
+  const approved = await authenticated.json() as { code: string }
+  expect(approved).toMatchObject({ code: expect.any(String), state: authorization.state, iss: api })
   const browserRedirect = await app.request('/api/v1/oauth/authorize?' + get, {
     headers: { cookie: signedCookie!.split(';')[0]! },
   })
@@ -238,4 +239,27 @@ it('binds Agent browser authorization to the Ops browser cookie as well as PKCE'
   expect(destination.searchParams.get('iss')).toBe(api)
   expect(destination.searchParams.get('state')).toBe(authorization.state)
   expect(destination.searchParams.has('code')).toBe(true)
+
+  const token = await app.request('/api/v1/oauth/token', {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', client_id: linkedClient, code: approved.code,
+      code_verifier: verifier, redirect_uri: redirectUri }).toString(),
+  })
+  expect(token.status).toBe(200)
+  const access = await token.json() as { access_token: string; id_token: string }
+  const browserSession = () => app.request('/api/v1/browser/session', { headers: { cookie: signedCookie!.split(';')[0]! } })
+  const signOut = (clientId: string) => app.request('/api/v1/oauth/logout', {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: clientId, id_token_hint: access.id_token }).toString(),
+  })
+  const other = await requestJoin('other-browser')
+  expect((await other.approve()).status).toBe(200)
+  expect((await signOut('hivexui-agents--other-browser')).status).toBe(400)
+  expect((await browserSession()).status).toBe(200)
+  expect(await (await signOut(linkedClient)).json()).toEqual({ signedOut: true })
+  expect(await (await signOut(linkedClient)).json()).toEqual({ signedOut: true })
+  expect((await browserSession()).status).toBe(401)
+  const userInfo = (bearer: string) => app.request('/api/v1/oauth/userinfo', { headers: { authorization: 'Bearer ' + bearer } })
+  expect((await userInfo(access.access_token)).status).toBe(401)
+  expect((await userInfo(native.accessToken)).status).toBe(200)
 })
