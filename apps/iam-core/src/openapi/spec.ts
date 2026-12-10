@@ -1655,11 +1655,13 @@ export function buildOpenApiSpec() {
     responses: linkedResult,
   } }
   paths[installationBase + '/self'] = { get: {
-    tags: installationTags, summary: 'Read this active Agent server’s signed link document', parameters: signedLink,
+    tags: installationTags, summary: 'Read this Agent server’s pending receipt or active link document', parameters: signedLink,
     responses: { ...success(zod(z.object({
       linkProtocol: z.literal(1), serverId: z.string(), issuer: z.url(), endpoints: textMap, audiences: textMap, clientIds: textMap,
       registry: z.object({ recordId: z.string(), url: z.url().optional() }),
-    }))), 400: err400, 401: err401 },
+    }))), 202: { description: 'The signed Agent server is pending operator approval', content: {
+      'application/json': { schema: zod(z.object({ id: z.string(), keyId: z.string(), status: z.literal('pending') })) },
+    } }, 400: err400, 401: err401 },
   } }
   paths[installationBase + '/self/registry-token'] = { post: {
     tags: installationTags, summary: 'Issue a scoped Registry writer token to the signed active Agent server', parameters: signedLink,

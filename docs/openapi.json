@@ -9709,6 +9709,36 @@
             },
             "description": "Success"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "keyId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pending"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "keyId",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The signed Agent server is pending operator approval"
+          },
           "400": {
             "content": {
               "application/json": {
@@ -9730,7 +9760,7 @@
             "description": "Unauthorized"
           }
         },
-        "summary": "Read this active Agent server’s signed link document",
+        "summary": "Read this Agent server’s pending receipt or active link document",
         "tags": [
           "Installations"
         ]
