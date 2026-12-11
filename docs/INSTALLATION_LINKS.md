@@ -43,6 +43,10 @@ An Ops service that discovers installations through `GET /installations` needs t
 `iam:installations:read` permission. Consumers can select `status=active` and follow
 `nextCursor`. The directory does not expose client secret hashes.
 
+An Ops application can check a person's current assignment with `GET /installations/{id}/access`
+using that person's active session token. The response contains only the server ID and the
+person's effective permissions for it. Both unknown and unassigned installations return 404.
+
 ## Access and lifecycle
 
 New installations require explicit role assignments. A reviewed conversion can select

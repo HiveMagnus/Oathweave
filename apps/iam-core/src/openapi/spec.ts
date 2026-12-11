@@ -1682,6 +1682,11 @@ export function buildOpenApiSpec() {
   } }
   const roleAssignment = z.strictObject({ userId: z.string(), roleId: z.string() })
   const accessMode = z.enum(['explicit', 'tenant-wide'])
+  paths[installationBase + '/{id}/access'] = { get: {
+    tags: installationTags, summary: 'Read the signed-in person’s current permissions for one Agent server',
+    parameters: [agentId], security: installationSecurity,
+    responses: { ...success(zod(z.object({ id: z.string(), permissions: z.array(z.string()) }))), 401: err401, 403: err403, 404: err404 },
+  } }
   paths[installationBase + '/{id}/roles'] = {
     get: { tags: installationTags, summary: 'List role assignments for one Agent server', security: installationSecurity,
       parameters: [agentId, qp('cursor', 'Continue after this assignment cursor', false)],
