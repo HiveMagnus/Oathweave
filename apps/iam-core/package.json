@@ -1,6 +1,6 @@
 {
   "name": "@hivemagnus/oathweave",
-  "version": "2.10.1",
+  "version": "2.11.0",
   "description": "Hive IAM server: OAuth 2.0 / OpenID Connect identity service with RS256 JWTs, RBAC, MFA/WebAuthn, service accounts and audit logging",
   "keywords": [
     "hive",
@@ -343,6 +343,14 @@
         "impact": "fast",
         "readableBy": "^1.2.2",
         "note": "Add the three empty run-time policy tables (machine client audience grants, browser client policies, token-exchange policies); no existing table or row changes. Older binaries reject this migration history; retain verified recovery backups."
+      },
+      {
+        "component": "iam",
+        "id": "20261210000100_installation_links",
+        "checksum": "fc84ce40eed5ecf6bd3fca994f5acfa163b9569e769a61c7df0f515d7b019ed8",
+        "impact": "fast",
+        "readableBy": "^1.2.2",
+        "note": "Add Agent server links, signed requests, per-installation roles and browser clients. Existing clients get a nullable link owner. Restore the verified pre-migration backup to roll back."
       }
     ],
     "wireCompatibility": {
