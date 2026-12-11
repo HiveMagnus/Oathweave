@@ -33,7 +33,7 @@ operational scripts used to deploy and maintain them.
 
 Oathweave 2.x ships only as a container image, `ghcr.io/hivemagnus/oathweave`, for
 `linux/amd64` and `linux/arm64`. Each release is tagged with its exact version (for
-example `2.10.1`; there is no `latest` tag), and its
+example `2.11.0`; there is no `latest` tag), and its
 [GitHub release](https://github.com/HiveMagnus/Oathweave/releases) records the image digest.
 
 **With the Hive suite.** Oathweave is normally installed by `hive.sh`, the
