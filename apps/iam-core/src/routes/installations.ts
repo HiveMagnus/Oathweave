@@ -21,6 +21,7 @@ import {
 } from '../services/installation-clients.js'
 import { issueInstallationRegistryToken } from '../services/installation-registry-token.js'
 import { provisionInstallationBrowserClient } from '../services/installation-browser.js'
+import { applyOpsInstallationGrants } from '../services/installation-ops-grants.js'
 import {
   approveInstallation, changeInstallationStatus, InstallationLinkError, issueInstallationJoinToken, joinInstallation,
   leaveInstallation, listInstallations, rotateInstallationKey, serializeInstallationLink, updateInstallationSecretHash,
@@ -149,6 +150,7 @@ installationsRouter.post('/:id/approve', ...admin, async c => {
   const link = await approveInstallation(id, keyFingerprint, async (tx, approved) => {
     await provisionInstallationProductClients(tx, approved)
     await provisionInstallationBrowserClient(tx, approved)
+    await applyOpsInstallationGrants(tx, approved)
   })
   await policyRegistry.refresh()
   await auditOperator(c, 'approved', id)

@@ -8,6 +8,7 @@
 
 import { validateBrowserAuthorization } from './browser-policies.js'
 import { createHash, randomBytes } from 'node:crypto'
+import { parseLinkAudience } from '@hivemagnus/hive-common/contracts'
 import { prisma } from '../db/client.js'
 import { env } from '../config/env.js'
 import { discoveryMetadataUrl } from '../config/browser-discovery.js'
@@ -556,6 +557,13 @@ export async function exchangeClientCredentials(
     const installation = await prisma.linkedInstallation.findUnique({ where: { id: installationId }, select: { status: true } })
     if (!grant || resolved.source !== 'database' || installation?.status !== 'active')
       throw new ApiError(400, 'INVALID_TARGET', 'No active Agent server grant for this client and audience')
+  }
+  const target = Object.hasOwn(env.IAM_LINK_OPS_GRANTS_JSON, clientId) && resolved.policy?.audience
+    ? parseLinkAudience(resolved.policy.audience) : null
+  if (!installationId && target && resolved.source === 'database') {
+    // A process that has yet to refresh its policy snapshot must still refuse a suspended link.
+    const link = await prisma.linkedInstallation.findUnique({ where: { id: target.serverId }, select: { status: true } })
+    if (link?.status !== 'active') throw new ApiError(400, 'INVALID_TARGET', 'No active Agent server grant for this client and audience')
   }
 
   const { issueClientCredentialsToken, lifetimeForClientCredentials, permissionsForClientCredentials } = await import('./token-service.js')

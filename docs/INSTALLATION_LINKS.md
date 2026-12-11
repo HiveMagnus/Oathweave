@@ -63,5 +63,12 @@ requests and token issuance until an operator resumes the link. A token that a p
 verifies offline expires within 15 minutes. Manage installation-owned OAuth clients through
 the link lifecycle, including secret rotation and the registered browser callback.
 
+Ops can configure `IAM_LINK_OPS_GRANTS_JSON` as a map from existing confidential Ops client IDs
+to linked product names and exact product permissions. For example, the map entry
+`{"magnus-directory":{"hiveskills":["hiveskills:deployments:execute"]}}` gives that client a
+separate `hiveskills@<server-id>` audience when a link advertising HiveSkills is approved.
+Suspension and retirement remove these audiences, and resumption creates them from current
+configuration. The clients retain their existing issuer and base policy.
+
 The database migration is additive. Roll back to the previous Oathweave image by restoring
 its pre-migration backup.
