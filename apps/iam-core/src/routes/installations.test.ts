@@ -16,9 +16,12 @@ const { startRealApp } = await import('../test-support/real-app.js')
 const origin = 'https://ops.example.com'
 const api = origin + '/api/oathweave'
 const caSha256 = 'a'.repeat(64)
+const opsService = 'fixture-ops-service'
+const opsSecret = 'fixture-ops-service-credential'
 const app = await startRealApp({
   IAM_PUBLIC_URL: api, IAM_BROWSER_ISSUER: api, IAM_BROWSER_API_BASE_URL: api, CORS_ORIGIN: origin,
   IAM_BROWSER_AUTHORIZATION_URL: origin + '/auth/authorize', IAM_LINK_CA_SHA256: caSha256,
+  IAM_LINK_OPS_GRANTS_JSON: JSON.stringify({ [opsService]: { hivemem: ['hivemem:workspaces:write'] } }),
 })
 const { resolveInstallationAccess } = await import('../services/installation-access.js')
 const base = '/api/v1/installations'
@@ -27,6 +30,7 @@ let operatorToken: string
 let ca: string
 
 beforeAll(async () => {
+  await app.createClient({ id: opsService, secret: opsSecret, clientType: 'confidential', grantTypes: ['client_credentials'] })
   await app.createUser({ username: 'link-operator', password: 'join-operator-fixture', roles: [{ name: 'LINK_OPERATOR', permissions: operatorPermissions }] })
   operatorToken = (await app.login('link-operator', 'join-operator-fixture')).accessToken
   const certificate = join(app.directory, 'fixture-ca.pem')
@@ -83,6 +87,35 @@ function productToken(clientId: string, secret: string, audience?: string) {
     body: new URLSearchParams({ client_id: clientId, client_secret: secret, grant_type: 'client_credentials', ...(audience ? { audience } : {}) }),
   })
 }
+
+it('gives the same Ops client exact product grants for approved links and stops issuance on suspension or leave', async () => {
+  const first = 'agents-grants-first'
+  const second = 'agents-grants-second'
+  const a = await requestJoin(first)
+  const b = await requestJoin(second)
+  const request = (id: string) => app.request('/api/v1/oauth/token', {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: opsService, client_secret: opsSecret, grant_type: 'client_credentials',
+      audience: `hivemem@${id}`, scope: 'hivemem:workspaces:write' }),
+  })
+  expect((await a.approve()).status).toBe(200)
+  const issued = await request(first)
+  expect(issued.status).toBe(200)
+  expect(decodeJwt((await issued.json() as { access_token: string }).access_token)).toMatchObject({
+    aud: `hivemem@${first}`, clientId: opsService, permissions: ['hivemem:workspaces:write'],
+  })
+  expect((await request(second)).status).toBe(400)
+  expect((await b.approve()).status).toBe(200)
+  expect((await request(second)).status).toBe(200)
+  expect((await operator(`/${first}/suspend`, 'POST')).status).toBe(200)
+  expect((await request(first)).status).toBe(400)
+  expect((await request(second)).status).toBe(200)
+  expect((await operator(`/${first}/resume`, 'POST')).status).toBe(200)
+  expect((await request(first)).status).toBe(200)
+  expect((await signed(first, a.key, '/self/leave', 'POST')()).status).toBe(204)
+  expect((await request(first)).status).toBe(400)
+  expect((await request(second)).status).toBe(200)
+})
 
 it('joins, approves, and keeps link credentials scoped through rotation and revocation', async () => {
   const id = 'agents-flow'

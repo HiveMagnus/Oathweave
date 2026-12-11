@@ -3,6 +3,7 @@ import { formatLinkAudience } from '@hivemagnus/hive-common/link'
 import type { Prisma } from '../db/generated/index.js'
 import { installationClientPrefix, policyRegistry } from './policy-registry.js'
 import type { InstallationLink } from './installation-links.js'
+import { applyOpsInstallationGrants } from './installation-ops-grants.js'
 
 /** Only Agent-side APIs have confidential clients here. Each starts without operator permissions. */
 export const AGENT_PRODUCTS = new Set(['emberpath', 'hivemem', 'hiveskills', 'chattermost', 'emberfold', 'hivexui'])
@@ -61,4 +62,5 @@ export async function applyInstallationClientStatus(tx: Prisma.TransactionClient
     await tx.tokenExchangePolicy.deleteMany({ where })
     await tx.installationRoleAssignment.deleteMany({ where })
   }
+  await applyOpsInstallationGrants(tx, link)
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { installationOpsGrantsSchema } from './installation-ops-grants.js'
 import { browserDiscoveryConfigurationSchema, discoveryMetadataUrl } from './browser-discovery.js'
 import { parseClientPolicies } from '../services/client-policy-schema.js'
 import { parseTokenExchangePolicies } from '../services/token-exchange-policy.js'
@@ -43,6 +44,7 @@ export const envSchema = z.object({
   // Public HTTPS URL this server's /api/v1 routes are reached at; native discovery metadata uses it.
   IAM_PUBLIC_URL: z.string().optional(),
   IAM_LINK_CA_SHA256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  IAM_LINK_OPS_GRANTS_JSON: installationOpsGrantsSchema,
   // HTTPS page where a person enters a device sign-in's user code (RFC 8628 verification_uri).
   IAM_DEVICE_VERIFICATION_URL: z.string().optional(),
   JWT_ACCESS_TTL: z.coerce.number().default(900),
