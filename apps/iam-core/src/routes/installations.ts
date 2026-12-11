@@ -14,7 +14,7 @@ import { rateLimitMiddleware } from '../middleware/rate-limit.js'
 import { browserIssuer } from '../services/browser-policies.js'
 import { logAuditEvent } from '../services/audit-service.js'
 import { ApiError } from '../types/index.js'
-import { grantInstallationRole } from '../services/installation-access.js'
+import { grantInstallationRole, resolveInstallationAccess } from '../services/installation-access.js'
 import {
   AGENT_PRODUCTS, applyInstallationClientStatus, installationProductClientId,
   provisionInstallationProductClients, replaceInstallationProductSecret,
@@ -167,6 +167,14 @@ const assignment = z.strictObject({
   userId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
   roleId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
 })
+// An Ops application can check the acting person's current assignment without directory authority.
+installationsRouter.get('/:id/access', authMiddleware, operator, async c => {
+  const id = serverId(c.req.param('id'))
+  const grants = await resolveInstallationAccess(c.get('principal').sub, id)
+  if (!grants) throw new ApiError(404, 'INSTALLATION_NOT_FOUND', 'Installation was not found')
+  return c.json({ id, permissions: grants.permissions })
+})
+
 installationsRouter.get('/:id/roles', authMiddleware, operator, requirePermission('iam:roles:read'), async c => {
   const installationId = serverId(c.req.param('id'))
   const cursor = c.req.query('cursor')
