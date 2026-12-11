@@ -284,7 +284,9 @@ installationsRouter.post('/self/rotate-secret', signedBodyLimit, async c => {
 installationsRouter.post('/self/leave', signedBodyLimit, async c => {
   const input = await signedInput(c, '/installations/self/leave', true)
   if (input.body?.byteLength) throw new ApiError(400, 'INVALID_LINK_REQUEST', 'Leave requests have an empty body')
-  await withSignedInstallationRequest(input, (tx, link) => leaveInstallation(tx, link, applyInstallationClientStatus), { allowPending: true })
+  // Only this endpoint accepts a left installation's last key. A fresh signed retry confirms a
+  // previously completed leave after a lost reply without re-enabling any identity or resource.
+  await withSignedInstallationRequest(input, (tx, link) => leaveInstallation(tx, link, applyInstallationClientStatus), { allowPending: true, allowLeft: true })
   await policyRegistry.refresh()
   return c.body(null, 204)
 })

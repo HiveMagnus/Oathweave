@@ -210,7 +210,7 @@ async function setInstallationStatus(tx: Prisma.TransactionClient, current: Inst
     await tx.installationKey.updateMany({
       where: { installationId: current.id, retiredAt: null }, data: { retiredAt: new Date() },
     })
-    await tx.installationLinkNonce.deleteMany({ where: { key: { installationId: current.id } } })
+    if (status === 'revoked') await tx.installationLinkNonce.deleteMany({ where: { key: { installationId: current.id } } })
   }
   const link = installationLink(row)
   await onChange?.(tx, link)
@@ -240,7 +240,7 @@ interface SignedInstallationRequest {
 export async function withSignedInstallationRequest<T>(
   input: SignedInstallationRequest,
   run: (tx: Prisma.TransactionClient, link: InstallationLink) => Promise<T>,
-  options: { allowPending?: boolean } = {},
+  options: { allowPending?: boolean; allowLeft?: boolean } = {},
 ): Promise<T> {
   const parsed = readLinkRequestHeaders(input.headers)
   if (!parsed.ok) throw unauthorizedLink()
@@ -248,7 +248,10 @@ export async function withSignedInstallationRequest<T>(
   return prisma.$transaction(async (tx) => {
     const row = await tx.linkedInstallation.findUnique({ where: { id: headers.serverId }, include: includeKey })
     const key = row?.keys[0]
-    if (!row || !key || key.retiredAt !== null || (row.status !== 'active' && !(options.allowPending && row.status === 'pending')))
+    if (!row || !key) throw unauthorizedLink()
+    const repeatLeave = options.allowLeft && row.status === 'left'
+    if (!repeatLeave && (key.retiredAt !== null ||
+      (row.status !== 'active' && !(options.allowPending && row.status === 'pending'))))
       throw unauthorizedLink()
     const now = new Date()
     const verified = verifyLinkRequest({ ...input, headers, publicKey: key.publicKey, expectedServerId: row.id, now: now.getTime() })
@@ -308,6 +311,7 @@ export async function updateInstallationSecretHash(tx: Prisma.TransactionClient,
 }
 
 export async function leaveInstallation(tx: Prisma.TransactionClient, link: InstallationLink, onLeave?: LinkMutation) {
+  if (link.status === 'left') return link
   if (link.status !== 'active' && link.status !== 'pending') throw stateConflict()
   return setInstallationStatus(tx, link, 'left', onLeave)
 }
