@@ -3,8 +3,7 @@
  *
  * A client may introspect or revoke the tokens issued to it. Reaching other clients' tokens is an
  * explicit grant: `iam:tokens:introspect` or `iam:tokens:revoke` in the permissions the client may
- * hold (its machine client policy in IAM_MACHINE_CLIENT_POLICIES; the built-in `hive-router`
- * client holds `iam:tokens:introspect`). A token the caller may not see introspects as inactive,
+ * hold under its machine client policy. A token the caller may not see introspects as inactive,
  * so the answer does not reveal whether it exists.
  */
 import { revokeSession } from './session-service.js'

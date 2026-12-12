@@ -1,14 +1,11 @@
 import type { Context } from 'hono'
 import { prisma } from '../db/client.js'
-import { accountLockActive } from '../config/auth-limits.js'
 import { ApiError, type Principal } from '../types/index.js'
 import { clientCredentialsPermissionCeiling } from './token-service.js'
 import { parsePermissionList, userEffectiveGrants, type RoleGrant } from './effective-grants.js'
-import { isRouterDelegatedPrincipal, isRouterProxyPrincipal, legacyRouterOperatorHeader, MAX_OPERATOR_HEADER_BYTES, parseRouterOperatorClaim, ROUTER_PROXY_CLIENT_ID } from './router-operator.js'
 import { ENROLLMENT_ACTOR, parseTokenExchangePolicies, TOKEN_EXCHANGE_GRANT } from './token-exchange-policy.js'
 import { policyRegistry } from './policy-registry.js'
 
-export { isRouterProxyPrincipal, routerOperatorAttributed } from './router-operator.js'
 
 export { parsePermissionList }
 
@@ -30,18 +27,6 @@ export { parsePermissionList }
  * Unrestricted actors are SUPER_ADMIN holders (IAM roles also carry permissions for other
  * services, such as memory:read, which SUPER_ADMIN itself does not hold). Nothing a caller
  * writes makes it one.
- *
- * The Router's console reaches IAM in two ways, and neither takes authority from a header:
- * - For an operator who is an IAM user, the Router exchanges that person's token (RFC 8693) and
- *   calls with the result. The person is the subject, so the request is checked against the
- *   grants that person holds now, SUPER_ADMIN included; the Router is the actor on record.
- * - With its own client-credentials token (OS-mode operators, the Router's own reads) the request
- *   has the client's permissions and is never unrestricted. `x-hive-operator` names the operator
- *   for the audit trail (router-operator.ts); it can narrow the request, never widen it
- *   (routerClientActor below).
- *
- * IAM_LEGACY_ROUTER_OPERATOR_HEADER=true restores, for one release, the earlier rule that the
- * header decides who acts: see legacyRouterActor below.
  */
 
 export const SUPER_ADMIN_ROLE = 'SUPER_ADMIN'
@@ -77,86 +62,10 @@ function toGrants(rows: ReadonlyArray<{ role: { name: string; permissions: strin
 
 const ROLE_FIELDS = { select: { name: true, permissions: true } } as const
 
-function actorFromGrants(userId: string | undefined, grants: readonly RoleGrant[]): Actor {
-  return {
-    userId,
-    unrestricted: grants.some((grant) => grant.name === SUPER_ADMIN_ROLE),
-    permissions: new Set(grants.flatMap((grant) => grant.permissions)),
-  }
-}
-
-/** The person behind a request, with the grants they hold now (direct and group roles). */
-async function personActor(userId: string, description: string): Promise<Actor> {
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, active: true, lockedUntil: true } })
-  if (!user || !user.active || accountLockActive(user.lockedUntil)) {
-    throw new ApiError(403, 'FORBIDDEN', `${description} is not active`)
-  }
-  return actorFromGrants(user.id, await userEffectiveGrants(user.id))
-}
-
-export interface RouterOperator {
-  readonly authMode: 'os' | 'iam-oidc' | undefined
-  readonly iamSubject: string | undefined
-}
-
-/** The header as the deprecated rule reads it (legacyRouterActor). */
-export function parseRouterOperator(raw: string | undefined): RouterOperator | null {
-  if (!raw || raw.length > MAX_OPERATOR_HEADER_BYTES) return null
-  let value: unknown
-  try {
-    value = JSON.parse(raw)
-  } catch {
-    return null
-  }
-  if (!value || typeof value !== 'object') return null
-  const record = value as Record<string, unknown>
-  const authMode = record['authMode'] === 'os' || record['authMode'] === 'iam-oidc' ? record['authMode'] : undefined
-  const subject = record['iamSubject']
-  const iamSubject = typeof subject === 'string' && subject.length > 0 && subject.length <= 200 ? subject : undefined
-  return { authMode, iamSubject }
-}
-
-/**
- * Deprecated (IAM_LEGACY_ROUTER_OPERATOR_HEADER=true): the Router's header decides who acts.
- * Anyone holding the Router's client secret can write that header, so this makes the secret
- * worth a SUPER_ADMIN. It exists only so a Router that predates operator token exchange keeps
- * working until it is upgraded.
- */
-async function legacyRouterActor(c: Context, principal: Principal): Promise<Actor> {
-  const operator = parseRouterOperator(c.req.header('x-hive-operator'))
-  if (operator?.authMode !== 'iam-oidc') {
-    return { userId: undefined, unrestricted: true, permissions: new Set(principal.permissions) }
-  }
-  if (!operator.iamSubject) throw new ApiError(403, 'FORBIDDEN', 'The Router did not identify the IAM user behind this request')
-  return personActor(operator.iamSubject, 'The IAM user behind this Router request')
-}
-
-/**
- * The Router's own client token: the client's permissions, never unrestricted, and never a
- * person (no `userId`, so the rule that people may manage their own account cannot be claimed).
- *
- * The header cannot add to that, but it may take away. A Router that predates operator token
- * exchange names the IAM user at its console here (`authMode: "iam-oidc"`); the request is then
- * limited to what both the client and that user hold, so running such a Router against this
- * server widens nobody's reach. Whoever forges the header gains nothing by it: leaving the claim
- * out yields the client's own permissions, which is the ceiling either way.
- */
-async function routerClientActor(c: Context, principal: Principal): Promise<Actor> {
-  const own = new Set(principal.permissions)
-  const claim = parseRouterOperatorClaim(c.req.header('x-hive-operator'))
-  if (claim?.authMode !== 'iam-oidc') return { userId: undefined, unrestricted: false, permissions: own }
-  if (!claim.iamSubject) throw new ApiError(403, 'FORBIDDEN', 'The Router did not identify the IAM user behind this request')
-  const person = await personActor(claim.iamSubject, 'The IAM user behind this Router request')
-  return { userId: undefined, unrestricted: false, permissions: new Set([...own].filter((permission) => person.permissions.has(permission))) }
-}
-
 /** Who is really acting on this request, and with which permissions. */
 export async function resolveActor(c: Context): Promise<Actor> {
   const principal = c.get('principal') as Principal | undefined
   if (!principal) throw new ApiError(401, 'UNAUTHORIZED', 'Authentication required')
-  // A person acting through the Router's console: the verified subject of the exchanged token.
-  if (isRouterDelegatedPrincipal(principal)) return personActor(principal.sub, 'The person this token acts for')
-  if (isRouterProxyPrincipal(principal)) return legacyRouterOperatorHeader() ? legacyRouterActor(c, principal) : routerClientActor(c, principal)
   return {
     userId: principal.actorType === 'USER' ? principal.sub : undefined,
     unrestricted: principal.roles.includes(SUPER_ADMIN_ROLE),
@@ -233,7 +142,7 @@ export function assertMayManageClient(actor: Actor, client: { id?: string; name:
   if (actor.unrestricted) return
   const grantTypes = parsePermissionList(client.grantTypes)
   // The device grant signs people in too.
-  if (client.name === ROUTER_PROXY_CLIENT_ID || grantTypes.includes('authorization_code') || grantTypes.includes('urn:ietf:params:oauth:grant-type:device_code')) assertUnrestricted(actor, action)
+  if (client.name === "hive-router" || grantTypes.includes('authorization_code') || grantTypes.includes('urn:ietf:params:oauth:grant-type:device_code')) assertUnrestricted(actor, action)
   // A token-exchange client mints tokens that act for other people; so does a client the policy
   // lets present itself as the actor.
   const parties = tokenExchangeParties()

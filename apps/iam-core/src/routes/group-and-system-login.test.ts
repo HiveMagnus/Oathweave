@@ -1,7 +1,6 @@
 /**
  * Group management and the PAM login check against the real server: deleting or changing a group
- * needs standing over the roles it grants (also through the Router's console proxy, which acts for
- * the operator it names), and a role granted through a group admits system login exactly as a
+ * needs standing over the roles it grants, and a role granted through a group admits system login exactly as a
  * direct assignment does.
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest'
@@ -48,21 +47,9 @@ describe('group management', () => {
   })
 })
 
-describe('group management through the Router console proxy', () => {
+describe("retired proxy", () => {
   const ROUTER_SECRET = 'router-fixture-secret-'.padEnd(40, 'x')
-  let routerToken: string
-  let routerAdminsGroup: string
-  let gwenId: string
-
-  const operator = (iamSubject: string) =>
-    JSON.stringify({ id: 'console-operator', sessionId: 'console-session', authenticatedAt: 1, authMode: 'iam-oidc', iamSubject })
-  const asRouter = (init: RequestInit = {}, operatorSubject?: string) =>
-    as(routerToken, {
-      ...init,
-      headers: { ...(init.headers as Record<string, string>), ...(operatorSubject ? { 'x-hive-operator': operator(operatorSubject) } : {}) },
-    })
-
-  beforeAll(async () => {
+  it("refuses client credentials even if an old client is reactivated", async () => {
     await harness.createClient({ id: 'hive-router', secret: ROUTER_SECRET, grantTypes: ['client_credentials'] })
     const issued = await harness.request('/api/v1/oauth/token', {
       method: 'POST',
@@ -74,55 +61,7 @@ describe('group management through the Router console proxy', () => {
         scope: 'iam:groups:read iam:groups:write iam:users:read',
       }).toString(),
     })
-    expect(issued.status).toBe(200)
-    routerToken = ((await issued.json()) as { access_token: string }).access_token
-    gwenId = (await harness.prisma.user.findUniqueOrThrow({ where: { username: 'gwen' } })).id
-    const superRole = await harness.prisma.role.findUniqueOrThrow({ where: { name: 'SUPER_ADMIN' } })
-    routerAdminsGroup = (await harness.prisma.group.create({ data: { name: 'router-admins', roles: { create: [{ roleId: superRole.id }] } } })).id
-  })
-
-  it('grants the Router token the group scopes it asks for, and reads groups without an operator', async () => {
-    const response = await harness.request('/api/v1/groups', asRouter())
-    expect(response.status).toBe(200)
-    const { groups } = (await response.json()) as { groups: { id: string }[] }
-    expect(groups.map((group) => group.id)).toContain(routerAdminsGroup)
-    expect((await harness.request(`/api/v1/groups/${routerAdminsGroup}`, asRouter())).status).toBe(200)
-  })
-
-  it('refuses a group write that names no operator', async () => {
-    const created = await harness.request('/api/v1/groups', asRouter({ method: 'POST', body: JSON.stringify({ name: 'unattributed' }) }))
-    expect(created.status).toBe(403)
-    expect(((await created.json()) as { error: string }).error).toBe('ROUTER_OPERATOR_REQUIRED')
-    const deleted = await harness.request(`/api/v1/groups/${routerAdminsGroup}`, asRouter({ method: 'DELETE' }))
-    expect(deleted.status).toBe(403)
-    expect(((await deleted.json()) as { error: string }).error).toBe('ROUTER_OPERATOR_REQUIRED')
-    expect(await harness.prisma.group.findUnique({ where: { name: 'unattributed' } })).toBeNull()
-  })
-
-  it('bounds the write by the operator\'s own rights: no SUPER_ADMIN, no touching a SUPER_ADMIN group', async () => {
-    const deleted = await harness.request(`/api/v1/groups/${routerAdminsGroup}`, asRouter({ method: 'DELETE' }, gwenId))
-    expect(deleted.status).toBe(403)
-    expect(((await deleted.json()) as { error: string }).error).toBe('PRIVILEGE_ESCALATION')
-    const renamed = await harness.request(
-      `/api/v1/groups/${routerAdminsGroup}`,
-      asRouter({ method: 'PATCH', body: JSON.stringify({ name: 'renamed' }) }, gwenId),
-    )
-    expect(renamed.status).toBe(403)
-    expect(((await renamed.json()) as { error: string }).error).toBe('PRIVILEGE_ESCALATION')
-    expect(await harness.prisma.group.findUnique({ where: { id: routerAdminsGroup } })).toMatchObject({ name: 'router-admins' })
-  })
-
-  it('lets an operator with the rights create a group and add a member', async () => {
-    const { id: memberId } = await harness.createUser({ username: 'mira', password: 'mira-fixture-password' })
-    const created = await harness.request('/api/v1/groups', asRouter({ method: 'POST', body: JSON.stringify({ name: 'console-made' }) }, gwenId))
-    expect(created.status).toBe(201)
-    const { group } = (await created.json()) as { group: { id: string } }
-    const added = await harness.request(
-      `/api/v1/groups/${group.id}/members`,
-      asRouter({ method: 'POST', body: JSON.stringify({ userIds: [memberId] }) }, gwenId),
-    )
-    expect(added.status).toBe(201)
-    expect(await harness.prisma.groupMember.findMany({ where: { groupId: group.id }, select: { userId: true } })).toEqual([{ userId: memberId }])
+    expect(issued.status).toBe(401)
   })
 })
 

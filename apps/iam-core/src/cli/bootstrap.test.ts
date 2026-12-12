@@ -6,9 +6,9 @@ describe('first-start bootstrap inputs', () => {
     const admin = 'a-strong-admin-password'
     const { env, generated } = prepareBootstrapEnv({ SEED_ADMIN_PASSWORD: admin, SEED_HIVE_CLIENT_SECRET: '' })
     expect(env['SEED_ADMIN_PASSWORD']).toBe(admin)
-    expect(generated).toEqual(['SEED_HIVE_CLIENT_SECRET', 'SEED_HIVE_ROUTER_CLIENT_SECRET'])
+    expect(generated).toEqual(['SEED_HIVE_CLIENT_SECRET'])
     for (const name of generated) expect(env[name]).toMatch(/^[A-Za-z0-9_-]{43}$/)
-    expect(env['SEED_HIVE_CLIENT_SECRET']).not.toBe(env['SEED_HIVE_ROUTER_CLIENT_SECRET'])
+    expect(env['SEED_HIVE_ROUTER_CLIENT_SECRET']).toBeUndefined()
   })
 
   it('reuses values from an interrupted attempt', () => {
@@ -20,7 +20,6 @@ describe('first-start bootstrap inputs', () => {
 
   it('rejects supplied secrets that the seed would refuse', () => {
     expect(() => prepareBootstrapEnv({ SEED_ADMIN_PASSWORD: 'short' })).toThrow(/SEED_ADMIN_PASSWORD must contain at least 16 characters/)
-    expect(() => prepareBootstrapEnv({ SEED_HIVE_ROUTER_CLIENT_SECRET: 'x'.repeat(31) })).toThrow(/at least 32/)
   })
 
   it('keeps the credentials file next to the database', () => {

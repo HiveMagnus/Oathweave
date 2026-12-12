@@ -8,7 +8,7 @@ Oathweave lets administrators manage sign-in, roles and service access for self-
 
 ```sh
 docker run -d --name oathweave --network oathweave -p 127.0.0.1:4200:4200 \
-  -v oathweave-data:/data --env-file iam.env ghcr.io/hivemagnus/oathweave:2.12.0
+  -v oathweave-data:/data --env-file iam.env ghcr.io/hivemagnus/oathweave:2.13.0
 ```
 
 **In Hive 4.** Oathweave runs on Ops. Linked Agent servers use it for sign-in and role assignments.
@@ -46,7 +46,7 @@ operational scripts used to deploy and maintain them.
 
 Oathweave 2.x ships only as a container image, `ghcr.io/hivemagnus/oathweave`, for
 `linux/amd64` and `linux/arm64`. Each release is tagged with its exact version (for
-example `2.12.0`; there is no `latest` tag), and its
+example `2.13.0`; there is no `latest` tag), and its
 [GitHub release](https://github.com/HiveMagnus/Oathweave/releases) records the image digest.
 
 **With the Hive suite.** Oathweave is normally installed by `hive.sh`, the
@@ -86,8 +86,8 @@ The API listens on `PORT` (default `4200`). TLS is enabled when
 TLS-terminating reverse proxy. See [`apps/iam-core/README.md`](apps/iam-core/README.md)
 for the full list of environment variables.
 
-The seed requires `SEED_ADMIN_PASSWORD`, `SEED_HIVE_CLIENT_SECRET`, and
-`SEED_HIVE_ROUTER_CLIENT_SECRET` on first run. It never generates a secret and
+The seed requires `SEED_ADMIN_PASSWORD` and `SEED_HIVE_CLIENT_SECRET`
+on first run. It never generates a secret and
 never replaces an existing client secret hash; rotate client secrets with
 `POST /api/v1/clients/:id/rotate-secret`.
 
@@ -132,7 +132,7 @@ bash scripts/deploy-iam-core.sh --seed      # deploy and force a re-seed
 ```
 
 On a first install, `COOKIE_SECRET`, `IAM_AGENT_SECRET`, `SEED_ADMIN_PASSWORD`,
-`SEED_HIVE_CLIENT_SECRET`, and `SEED_HIVE_ROUTER_CLIENT_SECRET` are taken from
+and `SEED_HIVE_CLIENT_SECRET` are taken from
 the environment when set and otherwise generated with `openssl rand`. They are
 stored only in the root-protected `/opt/hive-iam/.env` on the target and are
 never printed. Later deploys reuse the values in that file. The script contains

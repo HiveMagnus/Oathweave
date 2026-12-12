@@ -15,7 +15,6 @@ type Source = Record<string, string | undefined>
 export const BOOTSTRAP_SECRETS = [
   { name: 'SEED_ADMIN_PASSWORD', minLength: 16 },
   { name: 'SEED_HIVE_CLIENT_SECRET', minLength: 32 },
-  { name: 'SEED_HIVE_ROUTER_CLIENT_SECRET', minLength: 32 },
 ] as const
 
 export interface BootstrapResult {

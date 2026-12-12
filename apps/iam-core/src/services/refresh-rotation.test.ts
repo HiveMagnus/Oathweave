@@ -201,6 +201,12 @@ it('rotates a native refresh token inside its active session', async () => {
   expect(state.created).toMatchObject([{ clientId: null, sessionId: 'fixture-session' }])
 })
 
+it('rejects refresh tokens bound to the retired proxy even if reactivated', async () => {
+  state.stored!.clientId = 'hive-router'
+  await expect(rotateRefreshToken('fixture-refresh', '192.0.2.1', 'hive-router')).rejects.toMatchObject({ code: 'INVALID_CLIENT' })
+  expect(state.created).toHaveLength(0)
+})
+
 it.each(['hivexui-example', 'example-worker', 'hive-router'])(
   'never lets the request choose the client of an unbound refresh token (%s)',
   async (requested) => {

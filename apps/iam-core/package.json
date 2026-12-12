@@ -1,6 +1,6 @@
 {
   "name": "@hivemagnus/oathweave",
-  "version": "2.12.0",
+  "version": "2.13.0",
   "description": "Hive IAM server: OAuth 2.0 / OpenID Connect identity service with RS256 JWTs, RBAC, MFA/WebAuthn, service accounts and audit logging",
   "keywords": [
     "hive",
@@ -351,6 +351,14 @@
         "impact": "fast",
         "readableBy": "^1.2.2",
         "note": "Add Agent server links, signed requests, per-installation roles and browser clients. Existing clients get a nullable link owner. Restore the verified pre-migration backup to roll back."
+      },
+      {
+        "component": "iam",
+        "id": "20261212000000_retire_router",
+        "checksum": "b9695d5a8528e1a7f8799386363ceaee7b4010df982614e356c630648211d628",
+        "impact": "fast",
+        "readableBy": "^2.13.0",
+        "note": "Disable the retired proxy client. Restore a verified pre-upgrade backup to roll back."
       }
     ],
     "wireCompatibility": {

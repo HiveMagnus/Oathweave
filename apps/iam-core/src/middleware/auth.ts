@@ -2,9 +2,8 @@ import { policyRegistry } from '../services/policy-registry.js'
 import type { MiddlewareHandler } from 'hono'
 import { verifyAccessToken, type AccessTokenPayload } from '../services/token-service.js'
 import { ApiError } from '../types/index.js'
-import { isActorClaim } from '../services/actor-claim.js'
+import { isActorClaim, usesRetiredClient } from '../services/actor-claim.js'
 import type { Principal } from '../types/index.js'
-import { isRouterProxyPrincipal, routerOperatorAttributed } from '../services/router-operator.js'
 import { actingPartyOf, runWithActingParty } from '../services/acting-party.js'
 import { INSTALLATION_CLAIM } from '../services/installation-access.js'
 
@@ -55,6 +54,7 @@ function delegatedTokenMayCall(path: string, method: string): boolean {
  * relying party that holds an administrator's token cannot use it as one here.
  */
 function mayUseThisApi(payload: AccessTokenPayload, path: string, method: string): boolean {
+  if (usesRetiredClient(payload.clientId, payload['act'])) return false
   if (payload.clientId === 'oathweave-enrollment') return path === USERINFO_PATH
   // A delegated (token-exchange) token is for the downstream audience it names. When that is this
   // API, it reaches the administration routes only.
@@ -90,19 +90,6 @@ export const authMiddleware: MiddlewareHandler = async (c, next) => {
       ...(typeof payload['scope'] === 'string' ? { scope: payload['scope'] as string } : {}),
       ...(isActorClaim(payload['act']) ? { act: payload['act'] } : {}),
     })
-    const principal = c.get('principal')
-    // The header gives the Router's token no authority (privilege-guard.ts). A write must still
-    // carry it, so the audit trail names the console operator the Router says it works for.
-    if (
-      isRouterProxyPrincipal(principal) &&
-      !READ_METHODS.has(c.req.method) &&
-      !routerOperatorAttributed(c.req.header('x-hive-operator'))
-    ) {
-      return c.json(
-        { error: 'ROUTER_OPERATOR_REQUIRED', message: 'A write with the Router client token must name the console operator (x-hive-operator)' },
-        403,
-      )
-    }
   } catch (err) {
     if (err instanceof ApiError) {
       return c.json({ error: err.code, message: err.message }, 401)
@@ -111,5 +98,5 @@ export const authMiddleware: MiddlewareHandler = async (c, next) => {
   }
 
   // Audit events written while the request runs name who it acts through (acting-party.ts).
-  return runWithActingParty(actingPartyOf(c.get('principal'), c.req.header('x-hive-operator')), next)
+  return runWithActingParty(actingPartyOf(c.get('principal')), next)
 }

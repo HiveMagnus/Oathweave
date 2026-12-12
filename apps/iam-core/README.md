@@ -62,9 +62,9 @@ docker run -d --name oathweave-redis --network oathweave --env-file redis.env \
   sh -c 'exec redis-server --requirepass "$REDIS_PASSWORD" --appendonly yes'
 
 # 3. Check, then start
-docker run --rm --network oathweave --env-file iam.env ghcr.io/hivemagnus/oathweave:2.12.0 check
+docker run --rm --network oathweave --env-file iam.env ghcr.io/hivemagnus/oathweave:2.13.0 check
 docker run -d --name oathweave --network oathweave -p 127.0.0.1:4200:4200 \
-  -v oathweave-data:/data --env-file iam.env ghcr.io/hivemagnus/oathweave:2.12.0
+  -v oathweave-data:/data --env-file iam.env ghcr.io/hivemagnus/oathweave:2.13.0
 
 # 4. Once it reports healthy
 curl http://127.0.0.1:4200/api/v1/health/ready
@@ -88,7 +88,7 @@ On the first start the server:
    `JWT_PRIVATE_KEY_PATH` and `JWT_PUBLIC_KEY_PATH`;
 3. applies the database migrations;
 4. creates the built-in roles, the initial `SUPER_ADMIN` account and the
-   built-in `hive` and `hive-router` OIDC clients.
+   built-in `hive` OIDC client.
 
 Later starts refuse pending migrations unless `HIVE_AUTO_MIGRATE=true`. Explicit migration
 never provisions accounts or signing keys. Backups include SQLite, scoped Redis and protected
@@ -105,8 +105,7 @@ is never reseeded automatically:
 | `SEED_ADMIN_EMAIL` | `admin@iam.local` | |
 | `SEED_ADMIN_PASSWORD` | generated | At least 16 characters |
 
-If `SEED_ADMIN_PASSWORD` (or `SEED_HIVE_CLIENT_SECRET` /
-`SEED_HIVE_ROUTER_CLIENT_SECRET`) is unset, a random value is generated and
+If `SEED_ADMIN_PASSWORD` or `SEED_HIVE_CLIENT_SECRET` is unset, a random value is generated and
 written to `initial-credentials.env` (mode 0600) next to the database
 (`/data/iam/initial-credentials.env` in the container's volume). Values
 are never printed to the log. Store them, change the password after the first
@@ -141,7 +140,6 @@ directory; prefer absolute paths.
 | `JWT_ISSUER` | | `hive-iam` | Token issuer; Hive Router expects `hive-iam` |
 | `CORS_ORIGIN` | | `https://localhost` | Comma-separated browser origins, usually the URL of the UI (HiveXUI) |
 | `SEED_HIVE_PUBLIC_URL` | | | Public URL of the UI, e.g. `https://hive.example.com`; sets the built-in clients' redirect URIs on first start |
-| `SEED_HIVE_ROUTER_CLIENT_SECRET` | | generated | `hive-router` client secret; give Hive Router the same value as `HIVE_ROUTER_IAM_CLIENT_SECRET` |
 | `TLS_CERT_PATH` / `TLS_KEY_PATH` | | | Serve HTTPS with these PEM files |
 | `HIVE_HOME` | | `~/.hive` | Hive base directory |
 | `IAM_DATA_DIR` | | `$HIVE_HOME/iam` | IAM data directory |
@@ -155,8 +153,8 @@ directory; prefer absolute paths.
 
 `hive-iam-server env-schema` prints the full list as JSON. Further options
 (token lifetimes, rate limits, previous signing keys for rotation,
-`IAM_MACHINE_CLIENT_POLICIES`, `IAM_MACHINE_CLIENT_SECRETS`, `IAM_TOKEN_EXCHANGE_POLICIES`, the
-deprecated `IAM_LEGACY_ROUTER_OPERATOR_HEADER`) are described in [`.env.example`](.env.example).
+`IAM_MACHINE_CLIENT_POLICIES`, `IAM_MACHINE_CLIENT_SECRETS`, `IAM_TOKEN_EXCHANGE_POLICIES`)
+are described in [`.env.example`](.env.example).
 
 A missing or invalid setting, or an unreachable Redis, stops the server with a
 single line naming the variable or dependency and the fix, and exit code 1.
@@ -204,7 +202,7 @@ HOST=0.0.0.0
 
 The CLI is installed as `oathweave` and, for compatibility, `hive-iam-server`. In the
 container image it is the entry point: pass the command after the image name, for
-example `docker run --rm --network oathweave -v oathweave-data:/data --env-file iam.env ghcr.io/hivemagnus/oathweave:2.12.0 migrate --plan`.
+example `docker run --rm --network oathweave -v oathweave-data:/data --env-file iam.env ghcr.io/hivemagnus/oathweave:2.13.0 migrate --plan`.
 
 ```text
 hive-iam-server [start]   Start the server; startup migration requires explicit opt-in
@@ -358,21 +356,7 @@ same engine and a built-in policy for the server-owned `oathweave-enrollment` ac
 [`docs/IDENTITY_ENROLLMENT.md`](../../docs/IDENTITY_ENROLLMENT.md)); no configured policy may use
 that name.
 
-One exchange policy is built in. The model gateway's `hive-router` client may exchange the token
-of a person who signed in to its console (the access or the refresh token, issued to
-`hive-router`) for a five-minute token with `audience=oathweave`, so identity administration
-through the gateway's console runs as that person and is recorded with the gateway as the actor:
-
-```json
-{"hive-router": {"subjectTokenTypes": ["access_token", "refresh_token"],
-  "audiences": {"oathweave": {"permissions": ["<the hive-router client policy's permissions>"], "lifetimeSeconds": 300}}}}
-```
-
-It needs no setting and no token-exchange entry in the seeded client's grant types; a
-`hive-router` entry in `IAM_TOKEN_EXCHANGE_POLICIES` replaces it, and a client turned off with
-`PATCH /clients/hive-router {"active": false}` exchanges nothing. A `SUPER_ADMIN` is delegated
-every permission the policy lists. The gateway's own client token never acts for a person: see
-[Router Integration](../../docs/APP_ARCHITECTURE_IAM.md#router-integration).
+Token exchange requires a configured client policy. The retired `hive-router` client cannot be an exchange client or actor.
 
 Services that trust Oathweave tokens verify them locally with the Oathweave verifier in
 [`@hivemagnus/hive-common`](https://github.com/HiveMagnus/HiveCommon).
@@ -489,10 +473,7 @@ bash scripts/deploy-iam-core.sh
 It installs to `/opt/hive-iam`, runs `node dist/index.js` under the `hive-iam`
 unit with an explicit `.env`, migrates with `prisma migrate deploy` and seeds
 through `scripts/run-db-release-gate.sh`. `npm run deploy:iam-core` is a shortcut for
-the deploy script. IAM deploys preserve existing secrets and bootstrap
-`SEED_HIVE_ROUTER_CLIENT_SECRET` only on first install. An existing host with no
-recoverable Router secret fails deployment instead of silently replacing the
-credential hash.
+the deploy script. IAM deploys preserve existing secrets.
 
 The seed itself never invents a confidential-client credential and never
 rotates an existing Argon2 hash; first-install values come from the deploy

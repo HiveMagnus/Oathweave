@@ -82,8 +82,7 @@ describe('stored token-exchange policies', () => {
           'hive-registry': { permissions: ['registry:sync:write'], lifetimeSeconds: 300, actors: [], subject: { audiences: [], tokenTypes: ['refresh_token'] } },
         },
       })
-      expect(policyRegistry.tokenExchangePolicy('hive-router')).toMatchObject({ builtin: true, subjectTokenTypes: ['access_token', 'refresh_token'] })
-      expect(Object.keys(policyRegistry.tokenExchangePolicy('hive-router')!.audiences)).toEqual(['oathweave'])
+      expect(policyRegistry.tokenExchangePolicy('hive-router')).toBeUndefined()
     } finally {
       policyRegistry.clearDatabaseLayer()
     }

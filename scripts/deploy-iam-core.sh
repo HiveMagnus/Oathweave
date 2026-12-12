@@ -19,13 +19,13 @@
 # First-install secrets (generated with openssl when unset; stored only in the
 # root-protected target .env; reused from that file on later deploys):
 #   COOKIE_SECRET, IAM_AGENT_SECRET, SEED_HIVE_CLIENT_SECRET,
-#   SEED_HIVE_ROUTER_CLIENT_SECRET (>= 32 characters), SEED_ADMIN_PASSWORD (>= 16)
+#   SEED_ADMIN_PASSWORD (>= 16)
 #
 # Optional environment:
 #   DEPLOY_USER (default: deploy), DEPLOY_SSH_KEY / HIVE_IAM_DEPLOY_SSH_KEY,
 #   DEPLOY_PASSWORD + DEPLOY_ALLOW_PASSWORD=true (bootstrap only),
 #   DEPLOY_SUDO_PASSWORD, HIVE_IAM_PUBLIC_FQDN, HIVE_IAM_DEPLOY_PATH (default: /opt/hive-iam),
-#   SEED_ADMIN_EMAIL, SEED_ADMIN_USERNAME, SEED_HIVE_ROUTER_REDIRECT_URI,
+#   SEED_ADMIN_EMAIL, SEED_ADMIN_USERNAME,
 #   SEED_SECURITY_EXPORTER_CLIENT_SECRET, SEED_EXAMPLE_PORTAL_CLIENT_SECRET,
 #   SEED_EXAMPLE_PORTAL_REDIRECT_URI
 # ─────────────────────────────────────────────────────────────────────────────
@@ -183,8 +183,6 @@ if [[ "$DRY_RUN" != "true" ]]; then
   PROD_SEED_ADMIN_PASSWORD="${SEED_ADMIN_PASSWORD:-$(openssl rand -hex 16)}"
   PROD_SEED_ADMIN_USERNAME="${SEED_ADMIN_USERNAME:-admin}"
   PROD_SEED_HIVE_CLIENT_SECRET="${SEED_HIVE_CLIENT_SECRET:-$(openssl rand -hex 32)}"
-  PROD_SEED_HIVE_ROUTER_CLIENT_SECRET="${SEED_HIVE_ROUTER_CLIENT_SECRET:-${HIVE_ROUTER_IAM_CLIENT_SECRET:-$(openssl rand -hex 32)}}"
-  PROD_SEED_HIVE_ROUTER_REDIRECT_URI="${SEED_HIVE_ROUTER_REDIRECT_URI:-${HIVE_ROUTER_IAM_REDIRECT_URI:-${PROD_HIVE_PUBLIC_URL}/api/auth/oidc/callback}}"
   PROD_SEED_SECURITY_EXPORTER_CLIENT_SECRET="${SEED_SECURITY_EXPORTER_CLIENT_SECRET:-}"
   PROD_SEED_EXAMPLE_PORTAL_CLIENT_SECRET_WAS_PROVIDED=false
   if [[ -n "${SEED_EXAMPLE_PORTAL_CLIENT_SECRET:-}" ]]; then
@@ -198,7 +196,6 @@ if [[ "$DRY_RUN" != "true" ]]; then
   require_secret IAM_AGENT_SECRET 32 "$PROD_IAM_AGENT_SECRET"
   require_secret SEED_ADMIN_PASSWORD 16 "$PROD_SEED_ADMIN_PASSWORD"
   require_secret SEED_HIVE_CLIENT_SECRET 32 "$PROD_SEED_HIVE_CLIENT_SECRET"
-  require_secret SEED_HIVE_ROUTER_CLIENT_SECRET 32 "$PROD_SEED_HIVE_ROUTER_CLIENT_SECRET"
   if [[ -n "$PROD_SEED_SECURITY_EXPORTER_CLIENT_SECRET" ]]; then
     require_secret SEED_SECURITY_EXPORTER_CLIENT_SECRET 32 "$PROD_SEED_SECURITY_EXPORTER_CLIENT_SECRET"
   fi
@@ -438,9 +435,7 @@ SEED_ADMIN_EMAIL=${PROD_SEED_ADMIN_EMAIL}
 SEED_ADMIN_PASSWORD=${PROD_SEED_ADMIN_PASSWORD}
 SEED_ADMIN_USERNAME=${PROD_SEED_ADMIN_USERNAME}
 SEED_HIVE_CLIENT_SECRET=${PROD_SEED_HIVE_CLIENT_SECRET}
-SEED_HIVE_ROUTER_CLIENT_SECRET=${PROD_SEED_HIVE_ROUTER_CLIENT_SECRET}
 SEED_HIVE_PUBLIC_URL=${PROD_HIVE_PUBLIC_URL}
-SEED_HIVE_ROUTER_REDIRECT_URI=${PROD_SEED_HIVE_ROUTER_REDIRECT_URI}
 SEED_SECURITY_EXPORTER_CLIENT_SECRET=${PROD_SEED_SECURITY_EXPORTER_CLIENT_SECRET}
 SEED_EXAMPLE_PORTAL_CLIENT_SECRET=${PROD_SEED_EXAMPLE_PORTAL_CLIENT_SECRET}
 SEED_EXAMPLE_PORTAL_REDIRECT_URI=${PROD_SEED_EXAMPLE_PORTAL_REDIRECT_URI}
@@ -454,19 +449,7 @@ fi
 sed -i '/^PASSWORD_ENCRYPTION_KEY=/d' .env
 upsert_env .env MAX_REQUEST_BODY_BYTES '1048576'
 upsert_env .env TRUSTED_PROXY_IPS '127.0.0.1,::1,::ffff:127.0.0.1'
-EXISTING_ROUTER_CLIENT_SECRET=\$(grep "^SEED_HIVE_ROUTER_CLIENT_SECRET=" .env 2>/dev/null | cut -d= -f2- || true)
-BOOTSTRAPPED_ROUTER_CLIENT_SECRET=false
-if [[ \${#EXISTING_ROUTER_CLIENT_SECRET} -lt 32 ]]; then
-  if [[ "\$FIRST_INSTALL" != "true" ]]; then
-    echo "ERROR: existing IAM install has no recoverable Router client secret; refusing silent credential replacement" >&2
-    echo "       Provision or rotate the client through the audited IAM client lifecycle before redeploying." >&2
-    exit 1
-  fi
-  BOOTSTRAPPED_ROUTER_CLIENT_SECRET=true
-  upsert_env .env SEED_HIVE_ROUTER_CLIENT_SECRET '${PROD_SEED_HIVE_ROUTER_CLIENT_SECRET}'
-fi
 upsert_env .env SEED_HIVE_PUBLIC_URL '${PROD_HIVE_PUBLIC_URL}'
-upsert_env .env SEED_HIVE_ROUTER_REDIRECT_URI '${PROD_SEED_HIVE_ROUTER_REDIRECT_URI}'
 if [[ -n '${PROD_SEED_SECURITY_EXPORTER_CLIENT_SECRET}' ]]; then
   upsert_env .env SEED_SECURITY_EXPORTER_CLIENT_SECRET '${PROD_SEED_SECURITY_EXPORTER_CLIENT_SECRET}'
 fi
@@ -496,8 +479,8 @@ npm run clean
 npm run build
 
 # Seed on first install, if forced, or when an older host just received a
-# first-party client secret needed by Router or the example portal.
-if [[ "\$FIRST_INSTALL" == "true" || "\$FORCE_SEED" == "true" || "\$BOOTSTRAPPED_ROUTER_CLIENT_SECRET" == "true" || "\$BOOTSTRAPPED_EXAMPLE_PORTAL_CLIENT_SECRET" == "true" ]]; then
+# first-party client secret needed by the example portal.
+if [[ "\$FIRST_INSTALL" == "true" || "\$FORCE_SEED" == "true" || "\$BOOTSTRAPPED_EXAMPLE_PORTAL_CLIENT_SECRET" == "true" ]]; then
   bash scripts/run-db-release-gate.sh --seed
   if [[ "\$FIRST_INSTALL" == "true" ]]; then
     SEEDED_USER=\$(grep '^SEED_ADMIN_USERNAME=' .env | cut -d= -f2-)

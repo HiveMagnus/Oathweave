@@ -3,7 +3,7 @@ import { z } from 'zod'
 
 const permission = z.string().regex(/^[a-z0-9-]+(?::[a-z0-9-]+)+$/)
 const audienceName = z.string().min(1).max(200)
-const clientId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/)
+const clientId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/).refine(id => id !== 'hive-router', { message: 'Retired client' })
 
 /** The RFC 8693 grant type, as a client's stored grant list names it. */
 export const TOKEN_EXCHANGE_GRANT = 'urn:ietf:params:oauth:grant-type:token-exchange'

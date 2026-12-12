@@ -21,3 +21,13 @@ export function isActorClaim(value: unknown, depth = 1): value is ActorClaim {
   if (claim['client_id'] !== undefined && (typeof claim['client_id'] !== 'string' || !claim['client_id'])) return false
   return claim['act'] === undefined || isActorClaim(claim['act'], depth + 1)
 }
+
+/** Reject old proxy tokens, including delegated tokens with an earlier proxy actor. */
+export function usesRetiredClient(client: unknown, actor: unknown): boolean {
+  if (client === 'hive-router') return true
+  if (!isActorClaim(actor)) return false
+  for (let entry: ActorClaim | undefined = actor; entry; entry = entry.act) {
+    if (entry.sub === 'hive-router' || entry.client_id === 'hive-router') return true
+  }
+  return false
+}

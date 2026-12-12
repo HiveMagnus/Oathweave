@@ -18,11 +18,6 @@ import { signAccessToken } from './access-token-grants.js'
  *
  * `delegate()` is the engine. Identity enrollment (enrollment-delegation.ts) uses it with a
  * built-in policy for the server-owned `oathweave-enrollment` actor.
- *
- * One policy is built in: the model gateway's `hive-router` client may exchange the token of a
- * person who signed in to its console for a token addressed to this API (`oathweave`), so that
- * identity administration through the console runs as that person. See
- * BUILTIN_TOKEN_EXCHANGE_POLICIES.
  */
 import { nanoid } from 'nanoid'
 import { env } from '../config/env.js'
@@ -62,7 +57,6 @@ const SUBJECT_TOKEN_TYPES: Readonly<Record<string, SubjectTokenTypeName>> = {
 // The environment layer of the policies (the built-in policy and IAM_TOKEN_EXCHANGE_POLICIES)
 // is in token-exchange-environment.ts; the policy registry layers stored policies on top.
 export { BUILTIN_TOKEN_EXCHANGE_POLICIES, IAM_API_AUDIENCE, tokenExchangePolicies } from './token-exchange-environment.js'
-const SUPER_ADMIN_ROLE = 'SUPER_ADMIN'
 
 /**
  * The clients IAM_MACHINE_CLIENT_SECRETS names. The installation's configuration owns them, so a
@@ -236,15 +230,6 @@ function configuredTarget(audience: string, entry: TokenExchangeAudience): Deleg
   }
 }
 
-/**
- * The built-in gateway target: this API. A SUPER_ADMIN is covered for everything the policy
- * lists, because the privilege guard already lets a SUPER_ADMIN grant themselves any permission;
- * the seeded SUPER_ADMIN role does not list them all (group and password-policy management).
- */
-function builtinTarget(audience: string, entry: TokenExchangeAudience): DelegationTarget {
-  const configured = configuredTarget(audience, entry)
-  return { ...configured, covered: (permission, held, roles) => roles.has(SUPER_ADMIN_ROLE) || configured.covered(permission, held, roles) }
-}
 
 // ── RFC 8693 at the token endpoint ──
 
@@ -361,8 +346,7 @@ async function exchange(client: Caller, request: TokenExchangeRequest, ipAddress
   // The policy entry is the whole authorization for a client the server itself seeds (a built-in
   // policy, whose stored grant types predate it) or the installation's configuration manages.
   // Any other client was registered by somebody and needs the grant on its own record too.
-  const builtin = policy?.builtin ?? false
-  const configurationOwned = builtin || managedExchangeClients.has(client.clientId)
+  const configurationOwned = managedExchangeClients.has(client.clientId)
   if (!record || !policy || !(configurationOwned || parsePermissionList(record.grantTypes).includes(TOKEN_EXCHANGE_GRANT)))
     throw new ApiError(400, 'UNAUTHORIZED_CLIENT', 'Client is not authorized for token exchange')
 
@@ -401,7 +385,7 @@ async function exchange(client: Caller, request: TokenExchangeRequest, ipAddress
       notAfter: Number.isFinite(notAfter) ? notAfter : undefined,
       notAfterSource: actorEnd < subjectEnd ? 'actor_token' : 'subject_token',
     },
-    target: builtin ? builtinTarget(audience, entry) : configuredTarget(audience, entry),
+    target: configuredTarget(audience, entry),
     requested: request.scope === undefined ? undefined : scopeTokens(request.scope),
     mode: 'narrow',
     insufficient: () => new ApiError(400, 'INVALID_SCOPE', 'None of the requested permissions can be delegated'),

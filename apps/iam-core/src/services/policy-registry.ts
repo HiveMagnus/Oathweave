@@ -226,7 +226,7 @@ export class PolicyRegistry {
 
   /** The built-in clients and the enrollment actor keep the policies the server gives them. */
   #refuseReserved(clientId: string): void {
-    if (clientId === ENROLLMENT_ACTOR || Object.hasOwn(builtinClientPolicies, clientId) || Object.hasOwn(BUILTIN_TOKEN_EXCHANGE_POLICIES, clientId))
+    if (clientId === 'hive-router' || clientId === ENROLLMENT_ACTOR || Object.hasOwn(builtinClientPolicies, clientId) || Object.hasOwn(BUILTIN_TOKEN_EXCHANGE_POLICIES, clientId))
       throw new PolicyRefusedError(`${clientId} is a built-in client; its policy cannot be extended`)
   }
 

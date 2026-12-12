@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [2.13.0] - 2026-12-12
+
+- Retire the built-in gateway proxy and operator header. Migrations disable the old client. Move administration to Oathweave before upgrading, remove old seed settings and retain a verified pre-upgrade backup. Suite installations that use this proxy must stay on their pinned versions.
+
 ## [2.12.0] - 2026-12-11
 
 - Support a separate HTTPS authorization portal with host-bound browser sessions, related-origin passkeys, and an operator-reviewed exact callback for an existing linked Agent.

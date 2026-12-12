@@ -237,65 +237,6 @@ async function seedRecords(
   })
   console.log(`  ✓ Client: hive`)
 
-  const configuredRouterRedirectUri =
-    process.env['SEED_HIVE_ROUTER_REDIRECT_URI'] ??
-    (configuredHivePublicUrl
-      ? `${configuredHivePublicUrl}/api/auth/oidc/callback`
-      : undefined)
-  const routerRedirectUri =
-    configuredRouterRedirectUri ?? `${hivePublicUrl}/api/auth/oidc/callback`
-  const routerClientSecretFromEnv =
-    process.env['SEED_HIVE_ROUTER_CLIENT_SECRET']
-  if (routerClientSecretFromEnv && routerClientSecretFromEnv.length < 32) {
-    throw new Error(
-      'SEED_HIVE_ROUTER_CLIENT_SECRET must contain at least 32 characters',
-    )
-  }
-  const existingRouterClient = await database.client.findUnique({
-    where: { id: 'hive-router' },
-  })
-  const routerSecretPlan = planSeedClientSecret({
-    clientName: 'hive-router',
-    envName: 'SEED_HIVE_ROUTER_CLIENT_SECRET',
-    clientExists: existingRouterClient !== null,
-    existingSecretHash: existingRouterClient?.secretHash ?? null,
-    suppliedSecret: routerClientSecretFromEnv,
-  })
-  const routerClientSecretHash =
-    routerSecretPlan === 'preserve'
-      ? undefined
-      : await hashRequiredSeedSecret(routerClientSecretFromEnv)
-
-  await database.client.upsert({
-    where: { id: 'hive-router' },
-    update: {
-      name: 'hive-router',
-      description: 'Hive Router Admin UI OIDC Client',
-      // `active` is left as it is: a client an administrator turned off stays off when the seed runs again.
-      firstParty: true,
-      clientType: 'confidential',
-      ...(configuredRouterRedirectUri
-        ? { redirectUris: JSON.stringify([configuredRouterRedirectUri]) }
-        : {}),
-      grantTypes: '["authorization_code","refresh_token","client_credentials"]',
-      ...(routerSecretPlan === 'provision' && routerClientSecretHash !== undefined
-        ? { secretHash: routerClientSecretHash }
-        : {}),
-    },
-    create: {
-      id: 'hive-router',
-      name: 'hive-router',
-      description: 'Hive Router Admin UI OIDC Client',
-      secretHash: routerClientSecretHash ?? null,
-      active: true,
-      clientType: 'confidential',
-      firstParty: true,
-      redirectUris: JSON.stringify([routerRedirectUri]),
-      grantTypes: '["authorization_code","refresh_token","client_credentials"]',
-    },
-  })
-  console.log(`  ✓ Client: hive-router`)
-
   const securityExporterSecret =
     process.env['SEED_SECURITY_EXPORTER_CLIENT_SECRET']
   if (securityExporterSecret) {

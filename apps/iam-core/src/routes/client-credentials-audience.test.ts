@@ -112,8 +112,7 @@ describe('client_credentials with an audience', () => {
   })
 
   it('ignores the field for a client with no audience to choose from, as it always did', async () => {
-    // Nothing is stored. `plain` has no policy; the built-in hive-router policy names no audience.
-    for (const clientId of ['plain', 'hive-router']) {
+    for (const clientId of ['plain']) {
       const without = await granted(await token(clientId, { scope: 'iam:users:read collector:read' }))
       auditEvents.length = 0
       const named = await granted(await token(clientId, { scope: 'iam:users:read collector:read', audience: 'anything' }))
