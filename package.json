@@ -29,7 +29,7 @@
     "check:openapi": "tsx scripts/openapi.ts",
     "test:bootstrap": "npm run build && node scripts/bootstrap-rehearsal.mjs",
     "contracts:browser": "node scripts/export-browser-contracts.mjs",
-    "check:browser": "node scripts/export-browser-contracts.mjs --check"
+    "check:browser": "node scripts/export-browser-contracts.mjs --check && tsc --noEmit --strict --skipLibCheck --target es2022 --module nodenext docs/browser-contracts.ts"
   },
   "overrides": {
     "@hono/node-server": "2.1.6",
