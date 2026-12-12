@@ -7,9 +7,9 @@ append-only audit trail. It is the identity service of the
 [Hive](https://github.com/HiveMagnus/Hive) suite, and it also runs on its own.
 
 > **How it is released.** Oathweave 2.x ships only as the container image
-> `ghcr.io/cheftaco/oathweave`, tagged with its exact version. It is normally
-> installed with the rest of the suite by `hive.sh`, the
-> [Hive suite controller](https://github.com/HiveMagnus/Hive#install-the-suite),
+> `ghcr.io/hivemagnus/oathweave`, tagged with its exact version. It is normally
+> installed on the Hive 4 Ops server by `hive.sh`, the
+> [Hive suite controller](https://github.com/HiveMagnus/Hive#readme),
 > which writes its configuration and secrets and runs its Redis. The npm package
 > `@hivemagnus/hive-iam-server` is the legacy Hive IAM 1.x line: `npm install` and
 > `npx` resolve it to 1.2.2, not to this release. This workspace's package,
