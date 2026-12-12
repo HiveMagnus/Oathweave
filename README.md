@@ -191,6 +191,11 @@ refinements, defaults and bounds that cannot be recovered from OpenAPI alone.
 including existing native client mutation serialization. Publication remains a
 separate release action; consumers pin reviewed immutable snapshots until then.
 
+## Community
+
+Ask usage questions and share examples in [Hive Discussions](https://github.com/HiveMagnus/Hive/discussions).
+For a reproducible bug, [open an issue in Oathweave](https://github.com/HiveMagnus/Oathweave/issues/new/choose).
+
 ## License
 
 Apache-2.0. See the [LICENSE](LICENSE) file at the repository root.
