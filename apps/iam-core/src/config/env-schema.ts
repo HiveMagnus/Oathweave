@@ -117,13 +117,6 @@ export const envSchema = z.object({
   IAM_MACHINE_CLIENT_SECRETS: z.string().optional(),
   IAM_TOKEN_EXCHANGE_POLICIES: z.string().optional(),
 
-  // Deprecated, for one release: true lets the `x-hive-operator` header of a `hive-router` client
-  // token decide who acts, as before operator token exchange (services/privilege-guard.ts). Read
-  // where it is used (services/router-operator.ts); validated here.
-  IAM_LEGACY_ROUTER_OPERATOR_HEADER: z
-    .enum(['true', 'false'])
-    .default('false')
-    .transform((value) => value === 'true'),
 }).superRefine((source, context) => {
   try {
     parseTokenExchangePolicies(source.IAM_TOKEN_EXCHANGE_POLICIES)

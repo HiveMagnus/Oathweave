@@ -46,16 +46,17 @@ describe('running the seed again', () => {
     applyMigrations(database, MIGRATIONS_DIR)
     seed(database)
     const first = clients(database)
-    for (const id of ['hive-router', 'security-exporter', 'example-portal']) expect(first[id]?.active).toBe(1)
+    expect(first['hive-router']).toBeUndefined()
+    for (const id of ['security-exporter', 'example-portal']) expect(first[id]?.active).toBe(1)
 
     // An administrator turns the built-in clients off (PATCH /clients/:id {"active": false}).
     const connection = new DatabaseSync(database)
-    connection.prepare("UPDATE clients SET active = 0 WHERE id IN ('hive-router', 'security-exporter', 'example-portal')").run()
+    connection.prepare("UPDATE clients SET active = 0 WHERE id IN ('security-exporter', 'example-portal')").run()
     connection.close()
 
     seed(database)
     const second = clients(database)
-    for (const id of ['hive-router', 'security-exporter', 'example-portal']) {
+    for (const id of ['security-exporter', 'example-portal']) {
       expect(second[id]?.active, id).toBe(0)
       // Everything else the seed maintains is still maintained, and the stored secret is kept.
       expect(second[id]?.grantTypes).toBe(first[id]?.grantTypes)

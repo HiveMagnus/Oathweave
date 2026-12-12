@@ -52,7 +52,7 @@ export const requestLoggerMiddleware: MiddlewareHandler = async (c, next) => {
   const requestId = readRequestId((name) => c.req.header(name))
 
   // This runs after the route, outside the scope the auth middleware opened, so the acting party
-  // (a delegated token's actor, or the Router's operator claim) is added here.
+  // (a delegated token's actor) is added here.
   await logAuditEvent(withActingParty({
     eventType: 'api.request',
     category: 'ADMIN',
@@ -65,5 +65,5 @@ export const requestLoggerMiddleware: MiddlewareHandler = async (c, next) => {
     outcome: status >= 400 ? (status === 403 ? 'DENIED' : 'FAILURE') : 'SUCCESS',
     detail: { status, duration, method: c.req.method, path, ...(requestId ? { requestId } : {}) },
     source: 'iam-api',
-  }, principal ? actingPartyOf(principal, c.req.header('x-hive-operator')) : undefined))
+  }, principal ? actingPartyOf(principal) : undefined))
 }

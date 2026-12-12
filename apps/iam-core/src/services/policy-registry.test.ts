@@ -45,7 +45,7 @@ describe('with an empty database layer', () => {
     const gateway = policyRegistry.tokenExchangePolicy('gateway')!
     expect(gateway.audiences).toBe(tokenExchangePolicies['gateway']!.audiences)
     expect(gateway).toMatchObject({ subjectAudiences: ['gateway'], subjectTokenTypes: ['access_token'], builtin: false })
-    expect(policyRegistry.tokenExchangePolicy('hive-router')).toMatchObject({ builtin: true, audiences: BUILTIN_TOKEN_EXCHANGE_POLICIES['hive-router']!.audiences })
+    expect(policyRegistry.tokenExchangePolicy('hive-router')).toBeUndefined()
     expect(policyRegistry.tokenExchangePolicy('unlisted')).toBeUndefined()
     expect(policyRegistry.databaseTokenExchangeParties()).toEqual([])
     expect(policyRegistry.acceptedIssuers('native-identity')).toEqual(['native-identity', 'https://identity.example.com'])
@@ -57,10 +57,9 @@ describe('with an empty database layer', () => {
     expect(policyRegistry.machineClientPolicy('collector', 'collector-api')).toMatchObject({ ok: true, source: 'environment', policy: { audience: 'collector-api' } })
     expect(policyRegistry.machineClientPolicy('collector', 'hivemem@alpha')).toEqual({ ok: false, reason: 'audience_not_granted' })
     // A client with no audience at all has nothing to choose from: the field is ignored, as it
-    // always was. hive-router's tokens carry no audience; `unlisted` has no policy.
     expect(policyRegistry.machineClientPolicy('unlisted', 'anything')).toEqual({ ok: true, policy: undefined, source: undefined })
     expect(policyRegistry.machineClientPolicy('hive-router', 'oathweave')).toStrictEqual(policyRegistry.machineClientPolicy('hive-router'))
-    expect(policyRegistry.machineClientPolicy('hive-router', 'oathweave')).toMatchObject({ ok: true, source: 'builtin' })
+    expect(clientCredentialsPolicy('hive-router')).toBeUndefined()
     expect(policyRegistry.machineClientPolicy('security-exporter', 'hive-router')).toMatchObject({ ok: true, source: 'builtin' })
   })
 })
@@ -117,7 +116,7 @@ describe('machine client audience grants', () => {
     expect(refused.join('\n')).toMatch(/hive-router for oathweave: .*built-in client/)
     expect(policyRegistry.machineClientPolicy('collector')).toMatchObject({ policy: { permissions: ['collector:read'] } })
     expect(policyRegistry.machinePermissionCeiling('collector')).toEqual(['collector:read'])
-    expect(policyRegistry.machinePermissionCeiling('hive-router')).toEqual([...clientCredentialsPolicy('hive-router')!.permissions])
+    expect(policyRegistry.machinePermissionCeiling('hive-router')).toEqual([])
     expect(policyRegistry.machineAudiences('studio')).toEqual(['studio-api', 'studio-more'])
     // A grant takes the issuer of the client's environment policy.
     expect(policyRegistry.machineClientPolicy('studio', 'studio-more')).toMatchObject({ policy: { issuer: 'browser' } })
@@ -202,7 +201,7 @@ describe('stored token-exchange policies', () => {
       subject: { audiences: ['emberpath@alpha'], tokenTypes: ['access_token', 'refresh_token'] },
     })
     expect(policyRegistry.tokenExchangePolicy('alpha_fresh')).toMatchObject({ subjectAudiences: [], subjectTokenTypes: ['refresh_token'], builtin: false })
-    expect(policyRegistry.tokenExchangePolicy('hive-router')!.audiences).toBe(BUILTIN_TOKEN_EXCHANGE_POLICIES['hive-router']!.audiences)
+    expect(policyRegistry.tokenExchangePolicy('hive-router')).toBeUndefined()
     expect(policyRegistry.databaseTokenExchangeParties().sort()).toEqual(['agent-runner', 'alpha_fresh', 'gateway'])
   })
 })

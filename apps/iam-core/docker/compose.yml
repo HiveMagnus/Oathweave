@@ -52,7 +52,6 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379
       # Optional. Unset values are generated on first start and written to
       # /data/iam/initial-credentials.env inside the iam-data volume.
-      SEED_HIVE_ROUTER_CLIENT_SECRET: ${SEED_HIVE_ROUTER_CLIENT_SECRET:-}
       SEED_HIVE_CLIENT_SECRET: ${SEED_HIVE_CLIENT_SECRET:-}
       SEED_ADMIN_USERNAME: ${SEED_ADMIN_USERNAME:-admin}
       SEED_HIVE_PUBLIC_URL: ${SEED_HIVE_PUBLIC_URL:-}

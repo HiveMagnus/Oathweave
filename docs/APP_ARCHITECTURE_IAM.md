@@ -27,26 +27,7 @@ Readiness is `GET /api/v1/health/ready`; dependency detail is `GET /api/v1/healt
 
 ## Router Integration
 
-In a native Hive Router deployment, the UI does not receive IAM access tokens from Router. Browser requests call Router endpoints under `/api/iam/*`. Router strips browser credentials and forwards the API call to IAM with a server-side token. Which token depends on who the console operator is:
-
-- **An IAM user** (Router `HIVE_ROUTER_AUTH_MODE=iam-oidc`). The operator signed in to the console through the `hive-router` OIDC client. Router exchanges that person's token (RFC 8693 token exchange, `audience=oathweave`) for a five-minute token whose subject is the person and whose actor (`act.sub`) is `hive-router`. IAM authorizes the request as that person: the route permission must be one the person holds, and the privilege guard uses the grants the person holds when the request arrives, `SUPER_ADMIN` included. The policy for this exchange is built in (`BUILTIN_TOKEN_EXCHANGE_POLICIES` in `apps/iam-core/src/services/token-exchange.ts`): nothing has to be configured, the seeded client needs no extra grant type, and a `hive-router` entry in `IAM_TOKEN_EXCHANGE_POLICIES` replaces it. A `SUPER_ADMIN` is delegated every permission the policy lists.
-- **Not an IAM user** (Router `HIVE_ROUTER_AUTH_MODE=os`), and Router's own reads. Router uses its `hive-router` client-credentials token. The request has exactly the client's own permissions (below) and is never treated as `SUPER_ADMIN`: it cannot grant `SUPER_ADMIN` or a role with a permission the client does not hold, cannot change an account that holds either, and cannot change a sign-in or token-exchange client.
-
-Router names the console operator in the `x-hive-operator` header of requests made with its own token. The header is a claim Router writes itself, so it gives no authority; IAM records it in the audit trail (`detail.operator`, marked `claimedBy: "hive-router"`) and refuses a write that carries none. A Router that predates operator token exchange names an IAM user there (`authMode: "iam-oidc"`): the request is then limited to the permissions that both the client and that user hold, and still never acts as that user. Audit events of a request made with an exchanged token name the person as the actor and carry `clientId: "hive-router"` and `detail.act`.
-
-`IAM_LEGACY_ROUTER_OPERATOR_HEADER=true` restores the earlier rule for one release: the header decides who acts, and a header that names no IAM user acts without restriction. Anyone who holds the `hive-router` client secret can write that header, so use it only while a Router that predates operator token exchange is still running.
-
-The shared secret for this flow is stored in IAM env as `SEED_HIVE_ROUTER_CLIENT_SECRET` and in Router env as `HIVE_ROUTER_IAM_CLIENT_SECRET`. Current deploy behavior:
-
-- A first install writes the seed value into `/opt/hive-iam/.env`.
-- Existing hosts missing `SEED_HIVE_ROUTER_CLIENT_SECRET` fail deployment rather than silently replacing an unrecoverable credential. Recovery or rotation must use the audited IAM client lifecycle.
-- Router deploy recovers the value from `HIVE_ROUTER_IAM_CLIENT_SECRET` or protected `/opt/hive-iam/.env` using sudo.
-- `HIVE_ROUTER_IAM_PROXY_SCOPES` controls the permissions requested for `/api/iam/*`. IAM grants only those within the `hive-router` client policy (`apps/iam-core/src/services/client-policies.ts`): reads and writes of users, roles, groups, service accounts and clients, deletes of users and service accounts, `iam:policy:write`, `iam:audit:read`, `iam:sessions:revoke`, `iam:system:login` and `iam:tokens:introspect`.
-
-Routine seed is metadata-idempotent and preserves every existing confidential
-client hash even when a seed secret is supplied. Credential rotation is an
-authenticated `POST /api/v1/clients/:id/rotate-secret` operation and records a
-`client.secret_rotated` audit event.
+Use direct Oathweave browser authorization. The former gateway proxy client is disabled on upgrade. Its tokens and operator headers no longer authorize access. Keep historical Suite deployments on their matching signed products until migrated.
 
 ## Built-in Clients
 
@@ -55,7 +36,6 @@ The seed (`apps/iam-core/prisma/seed.ts`) creates these confidential clients. Ex
 | Client ID | Created when | Grants | Notes |
 | --- | --- | --- | --- |
 | `hive` | always | authorization code, refresh, client credentials | Redirect URI from `SEED_HIVE_PUBLIC_URL`. |
-| `hive-router` | always | authorization code, refresh, client credentials, token exchange (built-in policy, audience `oathweave`) | Redirect URI from `SEED_HIVE_ROUTER_REDIRECT_URI`; proxy permissions are allowlisted in its client policy (see above). |
 | `security-exporter` | `SEED_SECURITY_EXPORTER_CLIENT_SECRET` is set | client credentials | Audience `hive-router`; limited to `iam:audit:read` and `router:security-events:read`. |
 | `example-portal` | `SEED_EXAMPLE_PORTAL_CLIENT_SECRET` is set | authorization code, refresh, client credentials | Example third-party OIDC client; audience `example-portal`, limited to `example-portal:read`. |
 
@@ -215,7 +195,7 @@ Deploy a native systemd installation from the repository root (see the
 npm run deploy:iam-core
 ```
 
-The deploy script contains no literal secret defaults. On first install it takes `COOKIE_SECRET`, `IAM_AGENT_SECRET`, `SEED_ADMIN_PASSWORD`, `SEED_HIVE_CLIENT_SECRET` and `SEED_HIVE_ROUTER_CLIENT_SECRET` from the environment or generates them with `openssl rand`, writing them only to the root-protected target `.env`. It preserves an existing target `.env` unless a value is explicitly provisioned or a required Router client secret is missing. On first install it stores the initial admin credentials in a root-only file on the target rather than printing them in logs.
+The deploy script contains no literal secret defaults. On first install it takes `COOKIE_SECRET`, `IAM_AGENT_SECRET`, `SEED_ADMIN_PASSWORD` and `SEED_HIVE_CLIENT_SECRET` from the environment or generates them with `openssl rand`, writing them only to the root-protected target `.env`. It preserves an existing target `.env` unless a value is explicitly provisioned. On first install it stores the initial admin credentials in a root-only file on the target rather than printing them in logs.
 
 Privileged key-rotation helpers are allowlisted into
 `/usr/local/libexec/hive-iam` with root ownership. The deployed application tree

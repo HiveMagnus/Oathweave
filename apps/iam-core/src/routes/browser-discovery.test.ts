@@ -55,7 +55,7 @@ it('builds native metadata from configuration, never from Host or forwarding hea
  try {
   const response=await app.request(url,{headers:{host:'attacker.example.com','x-forwarded-host':'attacker.example.com','x-forwarded-proto':'http'}});expect(response.status).toBe(200)
   const body=await response.json()
-  expect(body).toMatchObject({issuer:'native-issuer',authorization_endpoint:'https://native.example.com/api/v1/oauth/authorize',token_endpoint:'https://native.example.com/api/v1/oauth/token',grant_types_supported:['authorization_code','refresh_token','client_credentials','urn:ietf:params:oauth:grant-type:token-exchange']})
+  expect(body).toMatchObject({issuer:'native-issuer',authorization_endpoint:'https://native.example.com/api/v1/oauth/authorize',token_endpoint:'https://native.example.com/api/v1/oauth/token',grant_types_supported:['authorization_code','refresh_token','client_credentials']})
   expect(JSON.stringify(body)).not.toContain('attacker')
   expect(response.headers.get('cache-control')).toBe('public, max-age=300');expect(fixtures.client).not.toHaveBeenCalled()
  } finally { delete fixtures.env.IAM_PUBLIC_URL }

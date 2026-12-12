@@ -1,6 +1,4 @@
 import { requireStepUp } from '../middleware/step-up.js';
-import { requireRecentSession } from '../middleware/recent-session.js';
-import { isRouterDelegatedPrincipal } from '../services/router-operator.js';
 import { Hono } from 'hono'
 import { prisma } from '../db/client.js'
 import { authMiddleware } from '../middleware/auth.js'
@@ -39,19 +37,9 @@ passwordPolicyRouter.get('/', async (c) => {
 })
 
 // ── Update password policy (ADMIN only) ──
-// A person needs a fresh proof of who they are: step-up on their own session, or, acting through
-// the Router's console (a delegated token), a console sign-in or step-up in the last 15 minutes,
-// which this server knows from the session the token belongs to. The Router's own client token
-// states when its operator signed in; that only narrows what the client may already do.
 passwordPolicyRouter.patch('/', authMiddleware, async (c, next) => {
   const principal = c.get('principal');
-  if (principal?.actorType === 'USER') return isRouterDelegatedPrincipal(principal) ? requireRecentSession(c, next) : requireStepUp({ threshold: 0 })(c, next);
-  if (principal?.clientId === 'hive-router') {
-    const raw = c.req.header('x-hive-operator');
-    let operator: { id?: string; sessionId?: string; authenticatedAt?: number } = {};
-    try { if (raw && raw.length < 2048) operator = JSON.parse(raw); } catch { /* Deny malformed operator context. */ }
-    if (!operator.id || !operator.sessionId || typeof operator.authenticatedAt !== 'number' || Date.now() - operator.authenticatedAt > 900_000 || operator.authenticatedAt > Date.now() + 30_000) throw new ApiError(403, 'FORBIDDEN', 'Recent verified Router operator context required');
-  }
+  if (principal?.actorType === "USER") return requireStepUp({ threshold: 0 })(c, next);
   return next();
 }, async (c) => {
   const principal = c.get('principal')

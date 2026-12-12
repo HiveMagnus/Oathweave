@@ -102,9 +102,14 @@ describe('authMiddleware', () => {
     }
     const operator = JSON.stringify({ id: 'console-operator', sessionId: 's', authenticatedAt: 1, authMode: 'os' })
 
-    it('reads without operator attribution', async () => {
+    it('refuses stale read tokens', async () => {
       mockedVerify.mockResolvedValue(router as never)
-      expect((await routerApp().request('/users', { headers: { Authorization: 'Bearer router-token' } })).status).toBe(200)
+      expect((await routerApp().request('/users', { headers: { Authorization: 'Bearer router-token' } })).status).toBe(401)
+    })
+
+    it('rejects a nested retired actor on a delegated token', async () => {
+      mockedVerify.mockResolvedValue({ ...router, sub: 'person', actorType: 'USER', clientId: 'other', aud: 'oathweave', act: { sub: 'other', act: { sub: 'hive-router' } } } as never)
+      expect((await routerApp().request('/users', { headers: { Authorization: 'Bearer stale' } })).status).toBe(401)
     })
 
     it('refuses a write that names no console operator', async () => {
@@ -119,14 +124,14 @@ describe('authMiddleware', () => {
           method,
           headers: { Authorization: 'Bearer router-token', ...(header ? { 'x-hive-operator': header } : {}) },
         })
-        expect(res.status).toBe(403)
-        expect(((await res.json()) as Record<string, unknown>).error).toBe('ROUTER_OPERATOR_REQUIRED')
+        expect(res.status).toBe(401)
+        expect(((await res.json()) as Record<string, unknown>).error).toBe('INVALID_AUDIENCE')
       }
     })
 
-    it('admits a write attributed to an operator, and never restricts other clients', async () => {
+    it('rejects operator headers on retired tokens and leaves unrelated clients alone', async () => {
       mockedVerify.mockResolvedValue(router as never)
-      expect((await routerApp().request('/users', { method: 'POST', headers: { Authorization: 'Bearer router-token', 'x-hive-operator': operator } })).status).toBe(200)
+      expect((await routerApp().request('/users', { method: 'POST', headers: { Authorization: 'Bearer router-token', 'x-hive-operator': operator } })).status).toBe(401)
       mockedVerify.mockResolvedValue({ ...router, sub: 'other-service', clientId: 'other-service' } as never)
       expect((await routerApp().request('/users', { method: 'POST', headers: { Authorization: 'Bearer other-token' } })).status).toBe(200)
     })

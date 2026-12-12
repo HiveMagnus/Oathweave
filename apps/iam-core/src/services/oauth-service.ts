@@ -105,7 +105,7 @@ export async function createAuthorizationCode(
 ): Promise<AuthorizeResult> {
   // Validate client
   const client = await prisma.client.findUnique({ where: { id: params.clientId } })
-  if (!client || !client.active) {
+  if (!client || client.id === 'hive-router' || !client.active) {
     throw new ApiError(400, 'INVALID_CLIENT', 'Unknown or inactive client')
   }
 
@@ -206,7 +206,7 @@ export async function validateAuthorizeRequest(params: AuthorizeParams): Promise
   skipConsent: boolean
 }> {
   const client = await prisma.client.findUnique({ where: { id: params.clientId } })
-  if (!client || !client.active) {
+  if (!client || client.id === 'hive-router' || !client.active) {
     throw new ApiError(400, 'INVALID_CLIENT', 'Unknown or inactive client')
   }
   if (isInstallationBrowserClient(client.id)) requireInstallationBrowserScope(params.scope)
@@ -275,7 +275,7 @@ export async function authenticateTokenClient(
     throw new ApiError(401, 'INVALID_CLIENT', message)
   }
   const client = await prisma.client.findUnique({ where: { id: clientId } })
-  if (!client || !client.active) return refuse('Unknown or inactive client')
+  if (!client || client.id === 'hive-router' || !client.active) return refuse('Unknown or inactive client')
   const confidential = client.clientType !== 'public'
   // A client's address allowlist applies to the token endpoint as it does to introspection.
   const allowed = (): void => {
@@ -393,7 +393,7 @@ export async function exchangeAuthorizationCode(
     throw new ApiError(400, 'INVALID_GRANT', 'Authorization code has already been used')
   }
 
-  if (!authCode.client.active) throw new ApiError(400, 'INVALID_GRANT', 'Client is inactive')
+  if (authCode.client.id === 'hive-router' || !authCode.client.active) throw new ApiError(400, 'INVALID_GRANT', 'Client is inactive')
   const installationClient = isInstallationBrowserClient(authCode.clientId)
   if (installationClient && !authCode.browserSessionId) {
     throw new ApiError(400, 'INVALID_GRANT', 'Agent server authorization requires a browser session')
@@ -514,7 +514,7 @@ export async function exchangeClientCredentials(
   scope?: string
 }> {
   const client = await prisma.client.findUnique({ where: { id: clientId } })
-  if (!client || !client.active) {
+  if (!client || client.id === 'hive-router' || !client.active) {
     throw new ApiError(400, 'INVALID_CLIENT', 'Unknown or inactive client')
   }
 

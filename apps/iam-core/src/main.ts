@@ -9,7 +9,6 @@ import { startAuditRetention, stopAuditRetention } from './services/audit-file-w
 import { IAM_VERSION } from './config/version.js'
 import { authLimitsRelaxed, relaxedAuthLimitsWarning } from './config/auth-limits.js'
 import { checkTrustedProxyConfig } from './utils/ip.js'
-import { legacyRouterOperatorHeader } from './services/router-operator.js'
 
 /**
  * Start the IAM HTTP(S) server. Shared by the systemd entry point
@@ -19,7 +18,6 @@ export async function startServer(): Promise<void> {
   (await import('./release/runtime.js')).startUpdateChecks(IAM_VERSION);
   console.log(`Hive IAM Core v${IAM_VERSION} — starting...`)
   if (authLimitsRelaxed()) console.warn(relaxedAuthLimitsWarning())
-  if (legacyRouterOperatorHeader()) console.warn('WARNING: IAM_LEGACY_ROUTER_OPERATOR_HEADER=true. The x-hive-operator header of a hive-router client token decides who acts, so that client secret is worth a SUPER_ADMIN. The setting is deprecated: upgrade the model gateway, then remove it.')
   checkTrustedProxyConfig()
 
   // Start BullMQ audit worker

@@ -16,7 +16,7 @@ import {
 } from '../utils/keys.js'
 import { createSession, revokeSession } from '../services/session-service.js'
 import { logAuditEvent } from './audit-service.js'
-import { isActorClaim } from './actor-claim.js'
+import { isActorClaim, usesRetiredClient } from './actor-claim.js'
 import { userTokenGrants } from './effective-grants.js'
 import { accessTokenCriticalHeaders, expandAccessTokenGrants, signAccessToken } from './access-token-grants.js'
 import { INSTALLATION_CLAIM } from './installation-access.js'
@@ -352,6 +352,7 @@ export async function verifyAccessToken(token: string): Promise<AccessTokenPaylo
     // presented as one, whatever other claims it carries.
     if (payload['purpose'] !== undefined) throw new Error('Not an access token')
     const access = payload as AccessTokenPayload
+    if (usesRetiredClient(access.clientId, payload['act'])) throw new Error('Retired client')
     if (payload.iss !== expectedIssuer(access, payload)) throw new Error('Access-token issuer does not match its client')
     const browserPolicy = access.clientId ? policyRegistry.browserPolicy(access.clientId) : undefined
     if (isInstallationBrowserClient(access.clientId)) {
@@ -473,7 +474,7 @@ async function assertRefreshAllowed(
       where: { id: existing.clientId },
       select: { active: true, clientType: true, grantTypes: true },
     })
-    if (!client || !client.active) throw new ApiError(401, 'INVALID_CLIENT', 'Unknown or inactive client')
+    if (existing.clientId === 'hive-router' || !client || !client.active) throw new ApiError(401, 'INVALID_CLIENT', 'Unknown or inactive client')
     // RFC 6749 §6: a confidential client authenticates to refresh.
     if (client.clientType !== 'public' && context.clientAuthenticated !== true) {
       throw new ApiError(401, 'INVALID_CLIENT', 'Client authentication required: this confidential client must send its client secret')

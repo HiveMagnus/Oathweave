@@ -119,39 +119,6 @@ describe('privilege guard: who is acting', () => {
     }
   })
 
-  it('lets a header that names an IAM user only take away from the Router client token', async () => {
-    // An older Router names its iam-oidc operator. Never unrestricted, never that person.
-    const forSuper = await guard.resolveActor(context(routerProxy, operator({ authMode: 'iam-oidc', iamSubject: 'user-super' })))
-    expect(forSuper).toMatchObject({ userId: undefined, unrestricted: false })
-    expect([...forSuper.permissions].sort()).toEqual(['iam:roles:write', 'iam:users:write'])
-    await expectEscalation(guard.assertMayAssignRoles(forSuper, ['role-super'], 'assign these roles'))
-    // Naming an account does not make the caller that account: it is not "managing itself".
-    await expectEscalation(guard.assertMayManageUser(forSuper, 'user-super', 'change this user'))
-    // A viewer at the console does not get the client's write permissions.
-    const forViewer = await guard.resolveActor(context(routerProxy, operator({ authMode: 'iam-oidc', iamSubject: 'user-viewer' })))
-    expect(forViewer).toMatchObject({ userId: undefined, unrestricted: false })
-    expect([...forViewer.permissions]).toEqual([])
-    await expectEscalation(guard.assertMayAssignRoles(forViewer, ['role-iam-admin'], 'assign these roles'))
-    for (const claim of [{ authMode: 'iam-oidc' }, { authMode: 'iam-oidc', iamSubject: 'user-inactive' }, { authMode: 'iam-oidc', iamSubject: 'nobody' }]) {
-      await expect(guard.resolveActor(context(routerProxy, operator(claim)))).rejects.toMatchObject({ status: 403 })
-    }
-  })
-
-  it('checks a person acting through the Router (a token-exchange token) with the grants they hold now', async () => {
-    // The token carries the delegated permissions and no roles; the guard reads the directory.
-    const delegated = (userId: string): Principal => ({ ...principalFor(userId), roles: [], permissions: ['iam:users:write'], clientId: 'hive-router', act: { sub: 'hive-router' } })
-    const admin = await guard.resolveActor(context(delegated('user-iam-admin')))
-    expect(admin).toMatchObject({ userId: 'user-iam-admin', unrestricted: false })
-    expect([...admin.permissions].sort()).toEqual(['iam:clients:write', 'iam:roles:write', 'iam:users:write'])
-    expect(await guard.resolveActor(context(delegated('user-super')))).toMatchObject({ userId: 'user-super', unrestricted: true })
-    // Group roles count, as they do in the person's own token.
-    expect((await guard.resolveActor(context(delegated('user-grouped')))).permissions.has('iam:system:sudo')).toBe(true)
-    // The header cannot swap the person.
-    expect(await guard.resolveActor(context(delegated('user-viewer'), operator({ authMode: 'iam-oidc', iamSubject: 'user-super' })))).toMatchObject({ userId: 'user-viewer', unrestricted: false })
-    await expect(guard.resolveActor(context(delegated('user-inactive')))).rejects.toMatchObject({ status: 403 })
-    await expect(guard.resolveActor(context(delegated('nobody')))).rejects.toMatchObject({ status: 403 })
-  })
-
   it('leaves a delegated token of any other client with the permissions it carries', async () => {
     const other: Principal = { ...principalFor('user-super'), roles: [], permissions: ['iam:users:write'], clientId: 'other-service', act: { sub: 'other-service' } }
     const actor = await guard.resolveActor(context(other))
@@ -159,48 +126,6 @@ describe('privilege guard: who is acting', () => {
     expect([...actor.permissions]).toEqual(['iam:users:write'])
   })
 
-  describe('with the deprecated IAM_LEGACY_ROUTER_OPERATOR_HEADER=true', () => {
-    beforeEach(() => { process.env['IAM_LEGACY_ROUTER_OPERATOR_HEADER'] = 'true' })
-    afterEach(() => { delete process.env['IAM_LEGACY_ROUTER_OPERATOR_HEADER'] })
-
-    it('checks the IAM user the header names in iam-oidc mode', async () => {
-      const actor = await guard.resolveActor(context(routerProxy, operator({ authMode: 'iam-oidc', iamSubject: 'user-iam-admin' })))
-      expect(actor).toMatchObject({ userId: 'user-iam-admin', unrestricted: false })
-      expect(await guard.resolveActor(context(routerProxy, operator({ authMode: 'iam-oidc', iamSubject: 'user-super' })))).toMatchObject({ unrestricted: true })
-    })
-
-    it('refuses iam-oidc Router requests that do not name an active IAM user', async () => {
-      await expect(guard.resolveActor(context(routerProxy, operator({ authMode: 'iam-oidc' })))).rejects.toMatchObject({ status: 403 })
-      await expect(guard.resolveActor(context(routerProxy, operator({ authMode: 'iam-oidc', iamSubject: 'user-inactive' })))).rejects.toMatchObject({ status: 403 })
-      await expect(guard.resolveActor(context(routerProxy, operator({ authMode: 'iam-oidc', iamSubject: 'nobody' })))).rejects.toMatchObject({ status: 403 })
-    })
-
-    it('keeps OS-mode Router operators unrestricted', async () => {
-      expect(await guard.resolveActor(context(routerProxy, operator({ authMode: 'os' })))).toMatchObject({ unrestricted: true })
-      expect(await guard.resolveActor(context(routerProxy))).toMatchObject({ unrestricted: true })
-    })
-
-    it('still reads the header only on the Router client token itself', async () => {
-      const impostor: Principal = { ...routerProxy, sub: 'sa-cuid-123' }
-      expect((await guard.resolveActor(context(impostor, operator({ authMode: 'os' })))).unrestricted).toBe(false)
-    })
-  })
-
-  it('tells the Router client token from tokens that only mention the Router', async () => {
-    // A service account that merely claims the Router's client id is not the Router.
-    const impostor: Principal = { ...routerProxy, sub: 'sa-cuid-123' }
-    expect(guard.isRouterProxyPrincipal(impostor)).toBe(false)
-    const actor = await guard.resolveActor(context(impostor, operator({ authMode: 'os' })))
-    expect(actor.unrestricted).toBe(false)
-    // A user token issued through the Router's OIDC client is checked as that user.
-    expect(guard.isRouterProxyPrincipal({ ...principalFor('user-viewer'), clientId: 'hive-router' })).toBe(false)
-  })
-
-  it('rejects malformed or oversized operator headers', () => {
-    expect(guard.parseRouterOperator('not json')).toBeNull()
-    expect(guard.parseRouterOperator(JSON.stringify({ authMode: 'os', pad: 'x'.repeat(4096) }))).toBeNull()
-    expect(guard.parseRouterOperator(JSON.stringify({ authMode: 'root' }))).toEqual({ authMode: undefined, iamSubject: undefined })
-  })
 })
 
 describe('privilege guard: granting', () => {
@@ -231,8 +156,8 @@ describe('privilege guard: granting', () => {
     await expectEscalation(guard.assertMayManageRole(actor, 'role-sudo', 'change this role'))
   })
 
-  it('applies the same rules to a person acting through the Router console', async () => {
-    const delegated: Principal = { ...principalFor('user-iam-admin'), roles: [], clientId: 'hive-router', act: { sub: 'hive-router' } }
+  it('applies the same rules to a person acting through the configured console', async () => {
+    const delegated: Principal = { ...principalFor('user-iam-admin'), roles: [], clientId: 'portal', act: { sub: 'portal' } }
     const actor = await guard.resolveActor(context(delegated))
     await expectEscalation(guard.assertMayAssignRoles(actor, ['role-super'], 'assign these roles'))
   })

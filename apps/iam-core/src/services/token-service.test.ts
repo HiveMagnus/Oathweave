@@ -19,12 +19,12 @@ describe('client credentials permission mapping', () => {
     return module
   }
 
-  it('maps only approved hive-router proxy scopes to permissions', async () => {
+  it('grants no permissions for retired proxy scopes', async () => {
     const { permissionsForClientCredentials } = await loadPermissionsMapper()
     expect(permissionsForClientCredentials(
       'hive-router',
       'iam:users:read iam:roles:write openid iam:sa:delete iam:groups:read iam:groups:write iam:unknown',
-    )).toEqual(['iam:users:read', 'iam:roles:write', 'iam:sa:delete', 'iam:groups:read', 'iam:groups:write'])
+    )).toEqual([])
   })
 
   it('does not grant permissions to other clients', async () => {
