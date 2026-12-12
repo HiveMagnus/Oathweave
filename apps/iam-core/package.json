@@ -1,6 +1,6 @@
 {
   "name": "@hivemagnus/oathweave",
-  "version": "2.11.0",
+  "version": "2.12.0",
   "description": "Hive IAM server: OAuth 2.0 / OpenID Connect identity service with RS256 JWTs, RBAC, MFA/WebAuthn, service accounts and audit logging",
   "keywords": [
     "hive",

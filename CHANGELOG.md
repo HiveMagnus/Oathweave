@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-12-11
+
+- Support a separate HTTPS authorization portal with host-bound browser sessions, related-origin passkeys, and an operator-reviewed exact callback for an existing linked Agent.
+
+## [2.11.0] - 2026-12-10
+
 **Upgrade notes.** Two database migrations, applied on start under `HIVE_AUTO_MIGRATE=true` or by
 `migrate`; a Hive suite upgrade to this release needs `--allow-migrations`:
 

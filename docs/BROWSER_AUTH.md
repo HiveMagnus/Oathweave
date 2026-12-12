@@ -36,6 +36,13 @@ invalidates outstanding MFA challenges. Earlier double-encoded passkey IDs are
 recognized using the original record's public key, without rewriting IDs or linking
 accounts. New passkeys store the credential ID directly.
 
+For a moved authorization portal, retain the existing `WEBAUTHN_RP_ID` and set
+`WEBAUTHN_RP_ORIGIN` to the exact new portal origin. Relay
+`GET /api/v1/mfa/webauthn/related-origins` at `/.well-known/webauthn` on the existing
+RP ID host without authentication or redirects. Browsers that support Related Origin
+Requests can use the same credentials at the new origin. Keep the former RP host
+available for that lookup.
+
 Self-service authentication controls use the Oathweave audience. Factor changes
 require an interactive authentication within 15 minutes. A `STEP_UP_REQUIRED`
 response asks the user to verify their password and an enabled factor; passkey-only

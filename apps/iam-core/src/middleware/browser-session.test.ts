@@ -2,6 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Hono } from 'hono'
 import { exportJWK, generateKeyPair } from 'jose'
 import { ApiError } from '../types/index.js'
+import { env } from '../config/env.js'
 
 const mocks = vi.hoisted(() => ({
   active: true,
@@ -144,6 +145,32 @@ describe('browser SSO session transport', () => {
     expect(await response.json()).toEqual({accessToken:'obviously-fake-access',refreshToken:'obviously-fake-refresh'});
     expect(response.headers.get('set-cookie')).toContain('iam_refresh=');
     expect(mocks.deleted).not.toHaveBeenCalled();
+  })
+  it('binds browser sessions to the configured authorization host when it differs from the issuer', async () => {
+    const legacyCookie = (await login()).headers.get('set-cookie')!.split(';')[0]!
+    const issuer = 'https://identity.example.com'
+    const origin = 'https://console.example.com'
+    env.IAM_BROWSER_ISSUER = issuer
+    env.IAM_BROWSER_AUTHORIZATION_URL = origin + '/auth/authorize'
+    try {
+      const service = app()
+      const request = (target: string) => service.request(target + '/login', {
+        method: 'POST', headers: { host: new URL(target).host, origin, 'x-oathweave-browser': 'true' },
+      })
+      expect((await request(issuer)).status).toBe(403)
+      const loggedIn = await request(origin)
+      expect(loggedIn.status).toBe(200)
+      const cookie = loggedIn.headers.get('set-cookie')!.split(';')[0]!
+      const session = (target: string, cookie: string) => service.request(target + '/authorize', {
+        headers: { host: new URL(target).host, cookie },
+      })
+      expect((await session(origin, cookie)).status).toBe(200)
+      expect((await session(issuer, cookie)).status).toBe(401)
+      expect((await session(origin, legacyCookie)).status).toBe(401)
+    } finally {
+      delete env.IAM_BROWSER_ISSUER
+      delete env.IAM_BROWSER_AUTHORIZATION_URL
+    }
   })
   it('rejects login CSRF before credential handling', async () => {
     const response = await app().request('/login', {

@@ -3,6 +3,7 @@ import type { Context, MiddlewareHandler } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { SignJWT, jwtVerify, createLocalJWKSet } from 'jose'
 import { env } from '../config/env.js'
+import { separateAuthorizationOrigin } from '../config/browser-discovery.js'
 import { prisma } from '../db/client.js'
 import {
   getPrivateKey,
@@ -17,11 +18,14 @@ import { ApiError, type Principal } from '../types/index.js'
 
 const COOKIE = '__Host-oathweave_sso'
 const AUDIENCE = 'oathweave-browser-session'
+const authorizationOrigin = () => separateAuthorizationOrigin(env)
 
 export function requireBrowserOrigin(c: Context): void {
   const origin = c.req.header('origin')
+  const host = authorizationOrigin()
   if (
     !origin ||
+    (host && (origin !== host || c.req.header('host') !== new URL(host).host)) ||
     !env.CORS_ORIGIN.split(',')
       .map((value) => value.trim())
       .includes(origin)
@@ -54,6 +58,7 @@ export const establishBrowserSession: MiddlewareHandler = async (c, next) => {
     purpose: 'browser_sso',
     sessionId: token.sessionId,
     auth_time: now,
+    ...(authorizationOrigin() ? { browserOrigin: authorizationOrigin() } : {}),
   })
     .setProtectedHeader({ alg: 'RS256', kid: await getSigningKeyId() })
     .setSubject(token.sub)
@@ -86,6 +91,8 @@ export const establishBrowserSession: MiddlewareHandler = async (c, next) => {
 }
 
 export async function browserPrincipal(c: Context): Promise<Principal | null> {
+  const host = authorizationOrigin()
+  if (host && c.req.header('host') !== new URL(host).host) return null
   const cookie = getCookie(c, COOKIE)
   if (!cookie) return null
   try {
@@ -101,6 +108,7 @@ export async function browserPrincipal(c: Context): Promise<Principal | null> {
     )
     if (
       payload.purpose !== 'browser_sso' ||
+      (host && payload.browserOrigin !== host) ||
       typeof payload.sub !== 'string' || !payload.sub ||
       typeof payload.sessionId !== 'string'
     )

@@ -24,6 +24,7 @@ const app = await startRealApp({
   IAM_LINK_OPS_GRANTS_JSON: JSON.stringify({ [opsService]: { hivemem: ['hivemem:workspaces:write'] } }),
 })
 const { resolveInstallationAccess } = await import('../services/installation-access.js')
+const { env } = await import('../config/env.js')
 const base = '/api/v1/installations'
 const operatorPermissions = ['iam:clients:read', 'iam:clients:write', 'iam:roles:read', 'iam:roles:write', 'iam:users:read', 'memories:read']
 let operatorToken: string
@@ -236,6 +237,40 @@ it('assigns and withdraws roles for only the selected installation', async () =>
   expect(await resolveInstallationAccess(userId, id)).toEqual({ roles: ['TENANT_READER'], permissions: ['memories:read'] })
 })
 
+
+it('adds and removes only the named active Agent callback with operator approval', async () => {
+  const id = 'agents-callback'
+  const agent = await requestJoin(id)
+  const path = `/${id}/browser-callback`
+  const clientId = 'hivexui-agents--' + id
+  const redirectUri = origin + '/auth/callback'
+  const body = { keyFingerprint: linkKeyFingerprint(agent.key.keyId), redirectUri, enabled: true }
+  const oldAuthorization = env.IAM_BROWSER_AUTHORIZATION_URL
+  env.IAM_BROWSER_AUTHORIZATION_URL = 'https://management.example.com/auth/authorize'
+  try {
+    expect((await operator(path, 'PUT', body)).status).toBe(409)
+    expect((await agent.approve()).status).toBe(200)
+    const sibling = await requestJoin('callback-sibling')
+    expect((await sibling.approve()).status).toBe(200)
+    const beforeLink = await app.prisma.linkedInstallation.findUnique({ where: { id }, include: { keys: true } })
+    const beforePolicy = await app.prisma.browserClientPolicy.findUnique({ where: { clientId } })
+    const beforeClient = await app.prisma.client.findUniqueOrThrow({ where: { id: clientId } })
+    expect((await operator(path, 'PUT', { ...body, redirectUri: redirectUri + '?extra=true' })).status).toBe(400)
+    expect((await operator(path, 'PUT', { ...body, keyFingerprint: linkKeyFingerprint(sibling.key.keyId) })).status).toBe(409)
+    expect((await app.request(base + path, { method: 'PUT', body: JSON.stringify(body) })).status).toBe(401)
+    for (let i = 0; i < 2; i++) expect((await operator(path, 'PUT', body)).status).toBe(200)
+    expect((await operator('/callback-sibling/browser-callback', 'PUT', {
+      ...body, keyFingerprint: linkKeyFingerprint(sibling.key.keyId),
+    })).status).toBe(409)
+    const updated = await app.prisma.client.findUniqueOrThrow({ where: { id: clientId } })
+    expect(updated).toEqual({ ...beforeClient, updatedAt: updated.updatedAt,
+      redirectUris: JSON.stringify([`https://${id}.example.com/auth/callback`, redirectUri]) })
+    expect(await app.prisma.browserClientPolicy.findUnique({ where: { clientId } })).toEqual(beforePolicy)
+    expect(await app.prisma.linkedInstallation.findUnique({ where: { id }, include: { keys: true } })).toEqual(beforeLink)
+    expect((await operator(path, 'PUT', { ...body, enabled: false })).status).toBe(200)
+    expect((await app.prisma.client.findUniqueOrThrow({ where: { id: clientId } })).redirectUris).toBe(beforeClient.redirectUris)
+  } finally { env.IAM_BROWSER_AUTHORIZATION_URL = oldAuthorization }
+})
 
 it('binds Agent browser authorization to the Ops browser cookie as well as PKCE', async () => {
   const id = 'agents-browser'
