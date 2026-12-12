@@ -1,8 +1,21 @@
 # Oathweave
 
-Oathweave is the identity and access management service for the Hive:Magnus suite. It issues RS256-signed JWTs, implements OAuth 2.0 and OpenID Connect, enforces role-based access control and keeps an append-only audit trail. A companion SDK lets other services verify its tokens locally.
+Oathweave lets administrators manage sign-in, roles and service access for self-hosted applications.
 
-It is one product in the [Hive:Magnus](https://github.com/HiveMagnus/Hive) suite, and it also runs on its own. The [Hive installer](https://github.com/HiveMagnus/Hive#readme) deploys tested combinations of the suite's products.
+![User and role management in the Ops identity console](https://hivemagnus.com/captures/identity.webp)
+
+**Try it on its own.** [Prepare the environment file and Redis](apps/iam-core/README.md#run-the-container-image), then start the server on loopback.
+
+```sh
+docker run -d --name oathweave --network oathweave -p 127.0.0.1:4200:4200 \
+  -v oathweave-data:/data --env-file iam.env ghcr.io/hivemagnus/oathweave:2.12.0
+```
+
+**In Hive 4.** Oathweave runs on Ops. Linked Agent servers use it for sign-in and role assignments.
+
+[Hive:Magnus](https://hivemagnus.com/) · [Oathweave guide](https://hivemagnus.com/guides/oathweave.md)
+
+## Source layout and history
 
 This project was extracted from Hive with its migration history and client protocols intact. `provenance.json` records the source revision and original file hashes.
 
@@ -37,8 +50,7 @@ example `2.12.0`; there is no `latest` tag), and its
 [GitHub release](https://github.com/HiveMagnus/Oathweave/releases) records the image digest.
 
 **With the Hive suite.** Oathweave is normally installed by `hive.sh`, the
-[Hive suite controller](https://github.com/HiveMagnus/Hive#install-the-suite); every suite
-profile includes it. The controller pins the image by digest from a signed release
+[Hive suite controller](https://github.com/HiveMagnus/Hive#readme); it runs on Ops. The controller pins the image by digest from a signed release
 manifest, writes its configuration and secrets, and runs its private Redis. Use a current signed suite release for the reviewed product and datastore pins.
 
 **Legacy npm packages.** The npm package `@hivemagnus/hive-iam-server` and the image
