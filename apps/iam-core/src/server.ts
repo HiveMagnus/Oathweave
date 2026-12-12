@@ -1,6 +1,7 @@
 import { issuerForClient } from './services/browser-policies.js'
 import { policyRegistry } from './services/policy-registry.js'
 import { establishBrowserSession, browserPrincipal, clearBrowserSession } from './middleware/browser-session.js'
+import { separateAuthorizationOrigin } from './config/browser-discovery.js'
 import { maintenanceActive } from './release/runtime.js'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
@@ -91,6 +92,15 @@ export function createApp(): Hono {
   app.use('/api/v1/mfa/webauthn/*', establishBrowserSession)
   app.get('/api/v1/browser/session', async c => { const principal=await browserPrincipal(c); c.header('Cache-Control','no-store'); return principal ? c.json({principal}) : c.json({error:'LOGIN_REQUIRED'},401) })
   app.post('/api/v1/browser/logout', async c => { await clearBrowserSession(c); return c.json({ok:true}) })
+  // Relay this exact public document at /.well-known/webauthn on the existing RP ID host.
+  app.get('/api/v1/mfa/webauthn/related-origins', c => {
+    const origin = separateAuthorizationOrigin(env)
+    if (!origin || !env.IAM_BROWSER_ISSUER || origin !== env.WEBAUTHN_RP_ORIGIN ||
+        new URL(env.IAM_BROWSER_ISSUER).hostname !== env.WEBAUTHN_RP_ID)
+      return c.json({ error: 'NOT_FOUND' }, 404)
+    c.header('Cache-Control', 'public, max-age=300')
+    return c.json({ origins: [origin] })
+  })
 
   // ── Routes ────────────────────────────────────────────────────────
   app.route('/api/v1/health', healthRouter)

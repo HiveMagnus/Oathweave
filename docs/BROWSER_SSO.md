@@ -118,11 +118,22 @@ IAM_BROWSER_API_BASE_URL=https://identity.example.com/api/oathweave
 
 The authorization URL is the interactive sign-in/consent portal. The API base is
 the public ingress prefix serving this Oathweave API; discovery appends
-`/oauth/token`, `/oauth/userinfo` and `/oauth/jwks`. Every value must be HTTPS,
-without credentials, query parameters or fragments; both endpoints must share the
-browser issuer's exact origin, including its port. Supplying either endpoint
+`/oauth/token`, `/oauth/userinfo` and `/oauth/jwks`. Every value must be HTTPS
+and free of credentials, query parameters and fragments. The API base shares the
+browser issuer's exact origin, including its port. A separate authorization origin
+serves `/auth/authorize` and its same-origin browser authentication API. Include
+that origin in `CORS_ORIGIN` and preserve the public Host at the trusted ingress.
+Oathweave establishes and accepts its host-only browser session on that origin.
+Supplying either endpoint
 requires the complete valid configuration at startup. Selecting browser discovery
 without that configuration returns `503 BROWSER_DISCOVERY_UNCONFIGURED`.
+
+An active Agent server can also serve its console at the browser issuer's origin.
+After deploying separate authorization, a recently authenticated Ops operator calls
+`PUT /api/v1/installations/{id}/browser-callback` with the active link's reviewed
+`keyFingerprint`, the exact issuer-origin `redirectUri` ending in `/auth/callback`,
+and `enabled: true`. Use `enabled: false` to retire that callback. The operation
+preserves the enrolled origin, existing callback, installation and audience.
 
 Browser discovery ignores host and forwarding headers, sets `Cache-Control:
 no-store`, emits no credentials/cookies or redirects, and advertises only public

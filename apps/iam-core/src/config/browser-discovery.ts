@@ -16,9 +16,17 @@ export const browserDiscoveryConfigurationSchema = z.object({
   // Format issues are already reported above; cross-field validation must not throw.
   if (![source.IAM_BROWSER_ISSUER,source.IAM_BROWSER_AUTHORIZATION_URL,source.IAM_BROWSER_API_BASE_URL].every(value=>discoveryMetadataUrl.safeParse(value).success)) return
   const origin = new URL(source.IAM_BROWSER_ISSUER).origin
-  for (const name of ['IAM_BROWSER_AUTHORIZATION_URL', 'IAM_BROWSER_API_BASE_URL'] as const) {
-    if (new URL(source[name]).origin !== origin) context.addIssue({
-      code: 'custom', path: [name], message: 'must have the same origin as IAM_BROWSER_ISSUER',
-    })
-  }
+  if (new URL(source.IAM_BROWSER_API_BASE_URL).origin !== origin) context.addIssue({
+    code: 'custom', path: ['IAM_BROWSER_API_BASE_URL'], message: 'must have the same origin as IAM_BROWSER_ISSUER',
+  })
+  const authorization = new URL(source.IAM_BROWSER_AUTHORIZATION_URL)
+  if (authorization.origin !== origin && authorization.pathname !== '/auth/authorize') context.addIssue({
+    code: 'custom', path: ['IAM_BROWSER_AUTHORIZATION_URL'], message: 'a separate browser origin must use /auth/authorize',
+  })
 })
+
+export function separateAuthorizationOrigin(values: { IAM_BROWSER_ISSUER?: string | undefined; IAM_BROWSER_AUTHORIZATION_URL?: string | undefined }): string | undefined {
+  if (!values.IAM_BROWSER_ISSUER || !values.IAM_BROWSER_AUTHORIZATION_URL) return undefined
+  const authorization = new URL(values.IAM_BROWSER_AUTHORIZATION_URL).origin
+  return authorization === new URL(values.IAM_BROWSER_ISSUER).origin ? undefined : authorization
+}

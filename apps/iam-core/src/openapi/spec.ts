@@ -1654,6 +1654,17 @@ export function buildOpenApiSpec() {
     ...(action === 'approve' ? { requestBody: inputSchema(z.strictObject({ keyFingerprint: z.string().max(64) })) } : {}),
     responses: linkedResult,
   } }
+  paths[installationBase + '/{id}/browser-callback'] = { put: {
+    tags: installationTags, summary: 'Enable or disable the issuer-origin callback for the reviewed active Agent link as a recent Ops operator',
+    parameters: [agentId], security: installationSecurity,
+    requestBody: inputSchema(z.strictObject({ keyFingerprint: z.string().max(64), redirectUri: z.url().max(2048), enabled: z.boolean() })),
+    responses: { ...success(zod(z.object({ installationId: z.string(), clientId: z.string(), redirectUri: z.url(), enabled: z.boolean() }))),
+      400: err400, 401: err401, 403: err403, 409: err409 },
+  } }
+  paths['/api/v1/mfa/webauthn/related-origins'] = { get: {
+    tags: ['WebAuthn'], summary: 'Publish the exact related origin served at the WebAuthn relying party’s well-known URL',
+    responses: { ...success(zod(z.strictObject({ origins: z.array(z.url()).length(1) }))), 404: err404 },
+  } }
   paths[installationBase + '/self'] = { get: {
     tags: installationTags, summary: 'Read this Agent server’s pending receipt or active link document', parameters: signedLink,
     responses: { ...success(zod(z.object({

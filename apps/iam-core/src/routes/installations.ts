@@ -20,7 +20,9 @@ import {
   provisionInstallationProductClients, replaceInstallationProductSecret,
 } from '../services/installation-clients.js'
 import { issueInstallationRegistryToken } from '../services/installation-registry-token.js'
-import { provisionInstallationBrowserClient } from '../services/installation-browser.js'
+import {
+  InstallationBrowserCallbackRequest, provisionInstallationBrowserClient, setInstallationBrowserCallback,
+} from '../services/installation-browser.js'
 import { applyOpsInstallationGrants } from '../services/installation-ops-grants.js'
 import {
   approveInstallation, changeInstallationStatus, InstallationLinkError, issueInstallationJoinToken, joinInstallation,
@@ -155,6 +157,13 @@ installationsRouter.post('/:id/approve', ...admin, async c => {
   await policyRegistry.refresh()
   await auditOperator(c, 'approved', id)
   return c.json(serializeInstallationLink(link))
+})
+
+installationsRouter.put('/:id/browser-callback', ...admin, async c => {
+  const id = serverId(c.req.param('id'))
+  const result = await setInstallationBrowserCallback(id, await json(c, InstallationBrowserCallbackRequest))
+  await auditOperator(c, result.enabled ? 'browser_callback_enabled' : 'browser_callback_disabled', id)
+  return c.json(result)
 })
 
 for (const action of ['suspend', 'resume', 'revoke'] as const) installationsRouter.post(`/:id/${action}`, ...admin, async c => {

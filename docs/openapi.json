@@ -5386,7 +5386,7 @@
   "info": {
     "description": "Centralized Identity & Access Management API for the Hive platform. Handles authentication (RS256 JWT), authorization (RBAC), user management, service accounts, audit logging, MFA, and password policies.",
     "title": "Hive IAM Core API",
-    "version": "2.11.0"
+    "version": "2.12.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -8655,6 +8655,134 @@
         ]
       }
     },
+    "/api/v1/installations/{id}/browser-callback": {
+      "put": {
+        "parameters": [
+          {
+            "description": "Agent server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "keyFingerprint": {
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "redirectUri": {
+                    "format": "uri",
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "keyFingerprint",
+                  "redirectUri",
+                  "enabled"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "clientId": {
+                      "type": "string"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "installationId": {
+                      "type": "string"
+                    },
+                    "redirectUri": {
+                      "format": "uri",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "installationId",
+                    "clientId",
+                    "redirectUri",
+                    "enabled"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Enable or disable the issuer-origin callback for the reviewed active Agent link as a recent Ops operator",
+        "tags": [
+          "Installations"
+        ]
+      }
+    },
     "/api/v1/installations/{id}/resume": {
       "post": {
         "parameters": [
@@ -10900,6 +11028,51 @@
         ],
         "tags": [
           "Auth"
+        ]
+      }
+    },
+    "/api/v1/mfa/webauthn/related-origins": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "origins": {
+                      "items": {
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "maxItems": 1,
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "origins"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "summary": "Publish the exact related origin served at the WebAuthn relying party’s well-known URL",
+        "tags": [
+          "WebAuthn"
         ]
       }
     },
