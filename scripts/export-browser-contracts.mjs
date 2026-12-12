@@ -3,7 +3,12 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 const entry = 'apps/iam-core/src/schemas/browser-contracts.ts';
 const result = await build({ entryPoints:[entry], bundle:true, write:false, packages:'external', platform:'neutral', format:'esm', target:'es2022', legalComments:'inline' });
-const code = result.outputFiles[0].text;
+// esbuild strips source types. Unlike inline Zod callbacks this standalone
+// helper has no contextual parameter type in the generated TypeScript.
+const code = result.outputFiles[0].text.replace(
+  'function isReservedLinuxUsername(name) {',
+  'function isReservedLinuxUsername(name: string) {',
+);
 if (/from ["'](?!zod["'])/.test(code)) throw Error('Browser contracts must import only Zod');
 const names = [...code.matchAll(/\b(\w+Schema)[,\n]/g)].map(match=>match[1]).filter((name,index,values)=>values.indexOf(name)===index).sort();
 const version=JSON.parse(readFileSync('apps/iam-core/package.json')).version;

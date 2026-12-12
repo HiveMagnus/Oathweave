@@ -158,7 +158,7 @@ var RESERVED_LINUX_USERNAMES = /* @__PURE__ */ new Set([
   "staff"
 ]);
 var RESERVED_LINUX_USERNAME_PREFIXES = ["systemd-", "systemd_"];
-function isReservedLinuxUsername(name) {
+function isReservedLinuxUsername(name: string) {
   return RESERVED_LINUX_USERNAMES.has(name) || RESERVED_LINUX_USERNAME_PREFIXES.some((prefix) => name.startsWith(prefix)) || name === "systemd";
 }
 var CreateSystemUserSchema = z6.object({
