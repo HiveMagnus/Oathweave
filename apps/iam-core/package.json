@@ -1,6 +1,6 @@
 {
   "name": "@hivemagnus/oathweave",
-  "version": "2.13.0",
+  "version": "2.13.1",
   "description": "Hive IAM server: OAuth 2.0 / OpenID Connect identity service with RS256 JWTs, RBAC, MFA/WebAuthn, service accounts and audit logging",
   "keywords": [
     "hive",
@@ -70,7 +70,7 @@
     "postbuild": "node ../../scripts/build-release-runtime.mjs --copy"
   },
   "dependencies": {
-    "@hono/node-server": "2.1.6",
+    "@hono/node-server": "2.1.13",
     "@hono/swagger-ui": "^0.5.3",
     "@hivemagnus/hive-common": "0.13.0",
     "@prisma/client": "^7.0.0",
@@ -100,7 +100,10 @@
     "vitest": "^5.0.5"
   },
   "overrides": {
-    "@hono/node-server": "2.1.6",
+    "bullmq": {
+      "semver": "7.8.6"
+    },
+    "@hono/node-server": "2.1.13",
     "fast-uri": "3.1.9",
     "hono": "4.13.18",
     "valibot": "1.4.2",
