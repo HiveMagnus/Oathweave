@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [2.13.1] - 2026-12-16
+
+- Refresh the Node HTTP adapter to 2.1.13 and pin the queue dependency on semver 7.8.6. Refresh the development-only Vite lock.
+- Remove the development-only Prisma CLI and schema engines from production images. The image build now checks offline database initialization and generated-client queries.
+
 ## [2.13.0] - 2026-12-12
 
 - Retire the built-in gateway proxy and operator header. Migrations disable the old client. Move administration to Oathweave before upgrading, remove old seed settings and retain a verified pre-upgrade backup. Suite installations that use this proxy must stay on their pinned versions.

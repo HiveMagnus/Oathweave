@@ -4,6 +4,9 @@ WORKDIR /build
 RUN apt-get update -qq && apt-get install -y --no-install-recommends python3 make g++ ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY . .
 RUN npm ci --ignore-scripts && npm rebuild argon2 --ignore-scripts=false && npm --prefix tooling/release ci --ignore-scripts && npm run build && npm prune --omit=dev --ignore-scripts
+# Prisma Client's optional peer can survive npm prune as devOptional.
+# Keep the generated client and SQLite adapter, never the CLI or its engines.
+RUN rm -rf node_modules/.bin/prisma node_modules/prisma node_modules/@prisma/engines
 
 FROM ${RUNTIME_IMAGE}
 USER root
@@ -24,6 +27,22 @@ ENV HIVE_HEALTH_URL=https://localhost:4200/api/v1/health/ready
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 CMD ["node", "/app/healthcheck.mjs"]
 USER node
 WORKDIR /app/apps/iam-core
+# Fail on a repackaged schema engine. Prove migrations and generated queries
+# still work as the runtime user, without downloads or a persistent test DB.
+RUN --network=none --mount=type=tmpfs,target=/tmp node --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
+const forbidden = /(?:^|\/)(?:schema[-_]engine[^/]*|node_modules\/(?:prisma|@prisma\/engines|\.bin\/prisma))$/i;
+assert.deepEqual(readdirSync('/app', { recursive: true }).filter(path => forbidden.test(path)), []);
+process.env.DATABASE_URL = 'file:/tmp/iam.db';
+const { applyMigrations } = await import('./dist/cli/migrate.js');
+const migrate = () => applyMigrations('/tmp/iam.db', './prisma/migrations');
+assert.ok((await migrate()).appliedNow.length > 0);
+assert.deepEqual((await migrate()).appliedNow, []);
+const { prisma } = await import('./dist/db/client.js');
+assert.equal(await prisma.user.count(), 0);
+await prisma.$disconnect();
+JS
 VOLUME ["/data"]
 EXPOSE 4200
 ENTRYPOINT ["node", "dist/cli.js"]

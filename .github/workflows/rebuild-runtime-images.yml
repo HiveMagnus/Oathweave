@@ -24,4 +24,4 @@ jobs:
     with:
       node-version: '26.15.0'
       images: >-
-        [{"name":"oathweave","version":"2.10.1","file":"Dockerfile"}]
+        [{"name":"oathweave","version":"2.13.1","file":"Dockerfile"}]
