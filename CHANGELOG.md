@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Remove the development-only Prisma CLI and schema engines from production images. The image build now checks offline database initialization and generated-client queries.
+
 ## [2.13.0] - 2026-12-12
 
 - Retire the built-in gateway proxy and operator header. Migrations disable the old client. Move administration to Oathweave before upgrading, remove old seed settings and retain a verified pre-upgrade backup. Suite installations that use this proxy must stay on their pinned versions.
