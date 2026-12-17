@@ -2,26 +2,43 @@
 
 ## [Unreleased]
 
+## [2.14.0] - 2026-12-17
+
+### Changed
+
+- **Single-installation (non-linked) enrollment no longer returns `iamApiKey`.** Enrollment and
+  rotation return only `routerApiKey` (Emberpath) and `memoryToken` (HiveMem) in `secrets`, and no
+  longer create an IAM service account. Nothing ever accepted that IAM key, so no working
+  integration loses access. Linked Hive 4 enrollments already returned only these two credentials
+  and are unchanged. Role IDs in the request are still checked against the operator's own grants,
+  but nothing is assigned. Service accounts from earlier enrollments are left as they are, and
+  Disable still deactivates them. Clients that read `iamApiKey` from `secrets` must stop doing so.
+  See [identity enrollment](docs/IDENTITY_ENROLLMENT.md).
+- **The audit live tail (`GET /api/v1/audit/stream`) starts at the current end of the log**, or
+  after the event named in `Last-Event-ID`, instead of replaying the whole log. Read earlier events
+  from `GET /api/v1/audit`. The tail no longer skips rows that share a timestamp, and it stops
+  reading the database when the client disconnects.
+- **Trusted devices are records only.** A trusted device is a record for the user and
+  administrators; it does not change sign-in or MFA. The unused trust check is removed, and the
+  docs no longer list device trust as a sign-in feature.
+- The SQLite storage boundary and the response security headers now come from
+  `@hivemagnus/hive-common`, pinned exactly at 0.14.0. The embedded SQLite minimum and the eight
+  security headers and their values are unchanged.
+- Cleanup: IAM events are published over one Redis connection (a failed connection is no longer
+  replaced by two new clients on every later publish), health answers read the release fields of
+  `package.json` once, and audit statistics use two grouped queries instead of five. The unused
+  `ky` dependency and no-op audit settings in the example environment file are removed.
+
 ### Fixed
 
-- **Enrollment no longer issues an unusable IAM API key.** Single-installation enrollment and
-  rotation return only `routerApiKey` and `memoryToken`, as linked enrollment already did. They no
-  longer create an IAM service account or return `iamApiKey`, which no route accepted. Service
-  accounts from earlier enrollments are left as they are; Disable still deactivates them. Clients
-  that expect `iamApiKey` in `secrets` must stop doing so. See
-  [identity enrollment](docs/IDENTITY_ENROLLMENT.md).
-- **Trusted devices are described as what they are.** A trusted device is a record for the user
-  and administrators; it does not change sign-in or MFA. The unused trust check is removed, and the
-  docs no longer list device trust as a sign-in feature.
-- **The audit live tail (`GET /api/v1/audit/stream`) starts at the current end of the log**
-  instead of replaying the whole log, resumes after the event named in `Last-Event-ID`, no longer
-  skips rows that share a timestamp, and stops reading the database when the client disconnects.
-- **The WebAuthn related-origins document keeps its five-minute public caching.** Every other
-  answer still sends `Cache-Control: no-store`.
-- **Native OpenID discovery keeps its five-minute public caching** (its 503 stays `no-store`).
-  The JWKS and `/auth/public-key` answers now set the `no-store` they were already sent with,
+- **The WebAuthn related-origins document and native OpenID discovery are sent with their
+  five-minute public caching** (`public, max-age=300`) on success. The security headers used to
+  replace it with `no-store`. Their errors and every other answer still send
+  `Cache-Control: no-store`.
+- The JWKS and `/auth/public-key` answers now set the `no-store` they were already sent with,
   instead of a `max-age=3600` that was always overwritten: a shared cache must never hide a
   rotated signing key.
+- Patch Vite in the standalone SDK's development-only lock. The image is not affected.
 
 ## [2.13.1] - 2026-12-16
 
