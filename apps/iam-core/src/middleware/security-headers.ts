@@ -1,31 +1,19 @@
 import type { MiddlewareHandler } from 'hono'
+import { securityHeaders as hiveSecurityHeaders } from '@hivemagnus/hive-common/hono'
 
 /**
- * Security headers middleware.
- * Applies OWASP-recommended HTTP response headers to all responses.
+ * OWASP-recommended response headers on every answer, set after the route has run (a route's own
+ * value for one of them is replaced). HiveCommon sets nosniff and `X-Frame-Options: DENY`; the
+ * rest are Oathweave's: no caching of API answers, HSTS, and no camera, microphone or location.
  */
-export const securityHeaders: MiddlewareHandler = async (c, next) => {
-  await next()
-
-  // Prevent MIME type sniffing
-  c.header('X-Content-Type-Options', 'nosniff')
-
-  // Prevent click-jacking
-  c.header('X-Frame-Options', 'DENY')
-
-  // XSS protection (legacy browsers)
-  c.header('X-XSS-Protection', '1; mode=block')
-
-  // Strict transport security (1 year, include subdomains)
-  c.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
-
-  // No referrer leakage
-  c.header('Referrer-Policy', 'strict-origin-when-cross-origin')
-
-  // Restrict permissions
-  c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
-
-  // Prevent caching of API responses with sensitive data
-  c.header('Cache-Control', 'no-store')
-  c.header('Pragma', 'no-cache')
-}
+export const securityHeaders: MiddlewareHandler = hiveSecurityHeaders({
+  apply: 'after',
+  referrerPolicy: 'strict-origin-when-cross-origin',
+  headers: {
+    'X-XSS-Protection': '1; mode=block',
+    'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Cache-Control': 'no-store',
+    Pragma: 'no-cache',
+  },
+})
