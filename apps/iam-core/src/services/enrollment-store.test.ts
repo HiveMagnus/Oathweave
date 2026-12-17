@@ -12,20 +12,19 @@ function fixture() {
  database.prepare('INSERT INTO clients (id,name,updatedAt) VALUES (?,?,?)').run('fixture-client','Fixture Client',Date.now())
  return database
 }
-it('fences independent workers and atomically checkpoints the IAM credential with its encrypted receipt', () => {
+it('fences independent workers and checkpoints a product credential with its encrypted receipt', () => {
  const database = fixture(); let now = Date.now(); const cipher = enrollmentCipher('e'.repeat(64));
  try {
   const store = new EnrollmentStore(database,cipher,'fixture-installation',()=>now), run = store.begin('fixture-owner',policy.agentId,'enroll',policy)
   expect(()=>store.begin('fixture-owner',policy.agentId,'enroll',policy)).toThrow(/running/)
-  store.localIdentity(run.lease!,run.operation.id,policy,'sa_fakepref.fixture-credential','obviously-fake-argon-hash')
-  const id=store.get(policy.agentId).iamId
-  expect(database.prepare('SELECT count(*) AS n FROM service_accounts').get()).toEqual({n:1})
+  store.complete(run.lease!,run.operation.id,'emberpath','fixture-router','fixture-credential')
+  expect(database.prepare('SELECT count(*) AS n FROM service_accounts').get()).toEqual({n:0})
   expect(JSON.stringify(database.prepare('SELECT * FROM ActorLifecycleOperation').all())).not.toContain('fixture-credential')
   store.release(run.lease!); now+=1
   const resumed=store.begin('fixture-owner',policy.agentId,'enroll',policy)
-  expect(JSON.parse(resumed.operation.stepsJson).iam.ok).toBe(true)
-  expect(store.result(run.operation.id).secrets.iamApiKey).toBe('sa_fakepref.fixture-credential')
-  expect(store.get(policy.agentId).iamId).toBe(id)
+  expect(JSON.parse(resumed.operation.stepsJson).emberpath.ok).toBe(true)
+  expect(store.result(run.operation.id).secrets).toEqual({routerApiKey:'fixture-credential'})
+  expect(store.get(policy.agentId).routerKeyId).toBe('fixture-router')
   store.release(resumed.lease!); now+=120_001
   const newer=store.begin('fixture-owner',policy.agentId,'enroll',policy)
   expect(()=>store.mark(resumed.lease!,run.operation.id,'emberpath','sent',0)).toThrow(/lease was lost/)
@@ -37,10 +36,9 @@ it('does not replay completed steps, extend deadlines, merge another owner, or r
  const database=fixture();let now=Date.now();const store=new EnrollmentStore(database,enrollmentCipher('e'.repeat(64)),'fixture-installation',()=>now)
  try{
   const run=store.begin('fixture-owner',policy.agentId,'enroll',policy),deadline=store.get(policy.agentId).credentialExpiresAt
-  store.complete(run.lease!,run.operation.id,'iam','fixture-identity','fixture-iam-key')
+  store.complete(run.lease!,run.operation.id,'emberpath','fixture-router','fixture-router-key')
   const expiry=store.operation(run.operation.id).receiptExpiresAt
-  now+=1000;store.complete(run.lease!,run.operation.id,'emberpath','fixture-router','fixture-router-key')
-  store.complete(run.lease!,run.operation.id,'hivemem','fixture-agent','fixture-memory-token');store.finish(run.lease!,run.operation.id);store.release(run.lease!)
+  now+=1000;store.complete(run.lease!,run.operation.id,'hivemem','fixture-agent','fixture-memory-token');store.finish(run.lease!,run.operation.id);store.release(run.lease!)
   expect(store.operation(run.operation.id).receiptExpiresAt).toBe(expiry)
   const replay=store.begin('fixture-owner',policy.agentId,'enroll',policy);expect(replay.lease).toBeNull()
   expect(()=>store.begin('other-owner',policy.agentId,'enroll',policy)).toThrow(/another/)
@@ -54,22 +52,22 @@ it('explicit containment supersedes partial operations and preserves product IDs
  const database=fixture(),store=new EnrollmentStore(database,enrollmentCipher('e'.repeat(64)),'fixture-installation')
  try{
   const run=store.begin('fixture-owner',policy.agentId,'enroll',policy)
-  store.complete(run.lease!,run.operation.id,'iam','fixture-identity','fixture-secret');store.mark(run.lease!,run.operation.id,'emberpath','unknown',503);store.release(run.lease!)
+  store.complete(run.lease!,run.operation.id,'emberpath','fixture-router','fixture-secret');store.mark(run.lease!,run.operation.id,'hivemem','unknown',503);store.release(run.lease!)
   expect(()=>store.begin('fixture-owner',policy.agentId,'rotate',undefined,randomUUID())).toThrow(/pending/)
   const contain=store.begin('fixture-owner',policy.agentId,'disable',undefined,randomUUID())
   expect(store.operation(run.operation.id).encryptedSecrets).toBeNull();expect(store.operation(run.operation.id).status).toBe('compensated')
-  store.complete(contain.lease!,contain.operation.id,'iam','fixture-identity');store.finish(contain.lease!,contain.operation.id);store.release(contain.lease!)
-  expect(store.get(policy.agentId).iamId).toBe('fixture-identity');expect(store.get(policy.agentId).status).toBe('contained')
+  store.complete(contain.lease!,contain.operation.id,'emberpath','fixture-router');store.finish(contain.lease!,contain.operation.id);store.release(contain.lease!)
+  expect(store.get(policy.agentId).routerKeyId).toBe('fixture-router');expect(store.get(policy.agentId).status).toBe('contained')
   expect(()=>store.begin('fixture-owner',policy.agentId,'enroll',policy)).toThrow(/Contained/)
  }finally{database.close()}
 })
-it('rolls IAM issuance back when receipt encryption fails, without leaving an unrecorded service identity',()=>{
- const database=fixture(),cipher={encrypt(){throw new Error('fixture checkpoint failure')},decrypt:(value:string)=>value},store=new EnrollmentStore(database,cipher,'fixture-installation')
- try{const run=store.begin('fixture-owner',policy.agentId,'enroll',policy);expect(()=>store.localIdentity(run.lease!,run.operation.id,policy,'sa_fakepref.fixture-secret','fake-hash')).toThrow(/checkpoint failure/);expect(database.prepare('SELECT count(*) AS n FROM service_accounts').get()).toEqual({n:0});expect(store.get(policy.agentId).iamId).toBeNull()}finally{database.close()}
+it('never records an IAM credential in a receipt',()=>{
+ const database=fixture(),store=new EnrollmentStore(database,enrollmentCipher('e'.repeat(64)),'fixture-installation')
+ try{const run=store.begin('fixture-owner',policy.agentId,'enroll',policy);expect(()=>store.complete(run.lease!,run.operation.id,'iam','fixture-identity','sa_fakepref.fixture-secret')).toThrow(/does not issue IAM credentials/);expect(store.operation(run.operation.id).encryptedSecrets).toBeNull();expect(store.get(policy.agentId).iamId).toBeNull()}finally{database.close()}
 })
 it('refuses to continue a partially completed issuance after its recovery window expires',()=>{
  const database=fixture();let now=Date.now();const store=new EnrollmentStore(database,enrollmentCipher('e'.repeat(64)),'fixture-installation',()=>now)
- try{const run=store.begin('fixture-owner',policy.agentId,'enroll',policy);store.complete(run.lease!,run.operation.id,'iam','fixture-identity','fixture-secret');store.release(run.lease!);now+=900_001;expect(()=>store.begin('fixture-owner',policy.agentId,'enroll',policy)).toThrow(/partial credential receipt expired/);expect(store.operation(run.operation.id).encryptedSecrets).toBeNull();expect(store.get(policy.agentId).iamId).toBe('fixture-identity')}finally{database.close()}
+ try{const run=store.begin('fixture-owner',policy.agentId,'enroll',policy);store.complete(run.lease!,run.operation.id,'emberpath','fixture-router','fixture-secret');store.release(run.lease!);now+=900_001;expect(()=>store.begin('fixture-owner',policy.agentId,'enroll',policy)).toThrow(/partial credential receipt expired/);expect(store.operation(run.operation.id).encryptedSecrets).toBeNull();expect(store.get(policy.agentId).routerKeyId).toBe('fixture-router')}finally{database.close()}
 })
 it('keeps identical public actor and operation IDs, leases and acknowledgements separate for independent installation namespaces',()=>{
  const database=fixture(),cipher=enrollmentCipher('e'.repeat(64)),first=new EnrollmentStore(database,cipher,'installation-one'),second=new EnrollmentStore(database,cipher,'installation-two')
@@ -77,35 +75,32 @@ it('keeps identical public actor and operation IDs, leases and acknowledgements 
   const a=first.begin('fixture-owner',policy.agentId,'enroll',policy),b=second.begin('fixture-owner',policy.agentId,'enroll',policy)
   expect(a.operation.id).toBe(b.operation.id)
   expect(a.lease?.bindingKey).not.toBe(b.lease?.bindingKey)
-  expect(()=>first.complete(b.lease!,a.operation.id,'iam','forbidden','forbidden')).toThrow(/another installation/)
-  for(const [store,run,label] of [[first,a,'one'],[second,b,'two']] as const){store.localIdentity(run.lease!,run.operation.id,policy,'sa_fakepref.fixture-'+label,'fake-hash-'+label);store.complete(run.lease!,run.operation.id,'emberpath','router-'+label,'router-key-'+label);store.complete(run.lease!,run.operation.id,'hivemem',policy.agentId,'memory-token-'+label);store.finish(run.lease!,run.operation.id);store.release(run.lease!)}
+  expect(()=>first.complete(b.lease!,a.operation.id,'emberpath','forbidden','forbidden')).toThrow(/another installation/)
+  for(const [store,run,label] of [[first,a,'one'],[second,b,'two']] as const){store.complete(run.lease!,run.operation.id,'emberpath','router-'+label,'router-key-'+label);store.complete(run.lease!,run.operation.id,'hivemem',policy.agentId,'memory-token-'+label);store.finish(run.lease!,run.operation.id);store.release(run.lease!)}
   expect(first.list()).toHaveLength(1);expect(second.list()).toHaveLength(1)
-  expect(first.get(policy.agentId).iamId).not.toBe(second.get(policy.agentId).iamId)
+  expect(first.get(policy.agentId).routerKeyId).toBe('router-one');expect(second.get(policy.agentId).routerKeyId).toBe('router-two')
   first.acknowledge('fixture-owner',a.operation.id)
   expect(first.result(a.operation.id).secrets).toEqual({})
   expect(second.result(b.operation.id).secrets.memoryToken).toBe('memory-token-two')
   expect(()=>first.operation('unknown')).toThrow(/not found/)
-  expect(database.prepare('SELECT count(*) AS n FROM service_accounts').get()).toEqual({n:2})
+  expect(database.prepare('SELECT count(*) AS n FROM service_accounts').get()).toEqual({n:0})
  }finally{database.close()}
 })
 
-it('uses native Prisma timestamp format and rejects expired legacy numeric and ISO service identities before rotation', () => {
+it('contains a service identity recorded by an earlier enrollment, in Prisma timestamp format, and never changes its key', () => {
  const database=fixture();let now=Date.now();const store=new EnrollmentStore(database,enrollmentCipher('e'.repeat(64)),'fixture-installation',()=>now)
  try {
-  const run=store.begin('fixture-owner',policy.agentId,'enroll',policy)
-  store.localIdentity(run.lease!,run.operation.id,policy,'sa_fakepref.fixture-credential','fake-hash')
-  const identity=database.prepare('SELECT id,expiresAt,createdAt FROM service_accounts').get() as {id:string;expiresAt:string;createdAt:string}
-  expect(identity.expiresAt).toBe(new Date(store.get(policy.agentId).credentialExpiresAt!).toISOString().replace('Z','+00:00'))
-  expect(identity.createdAt).toBe(new Date(now).toISOString().replace('Z','+00:00'))
+  const run=store.begin('fixture-owner',policy.agentId,'enroll',policy), created=new Date(now).toISOString().replace('Z','+00:00')
+  database.prepare('INSERT INTO service_accounts (id,name,description,clientId,apiKeyHash,apiKeyPrefix,active,allowedIps,createdAt,updatedAt) VALUES (?,?,?,?,?,?,1,?,?,?)').run('legacy-identity','actor:fixture-installation:fixture-agent','','fixture-client','legacy-hash','legacypre','[]',created,created)
+  store.complete(run.lease!,run.operation.id,'iam','legacy-identity')
   store.complete(run.lease!,run.operation.id,'emberpath','fixture-router','fixture-key');store.complete(run.lease!,run.operation.id,'hivemem',policy.agentId,'fixture-token');store.finish(run.lease!,run.operation.id);store.release(run.lease!)
   const rotate=store.begin('fixture-owner',policy.agentId,'rotate',undefined,randomUUID())
-  for(const expired of [now-1,new Date(now-1).toISOString().replace('Z','+00:00')]) {
-    database.prepare('UPDATE service_accounts SET expiresAt=? WHERE id=?').run(expired,identity.id)
-    expect(()=>store.localIdentity(rotate.lease!,rotate.operation.id,policy,'sa_fakepref.fixture-rotated','new-fake-hash')).toThrow(/expired/)
-    expect(database.prepare('SELECT apiKeyHash FROM service_accounts WHERE id=?').get(identity.id)).toEqual({apiKeyHash:'fake-hash'})
-  }
-  database.prepare('UPDATE service_accounts SET expiresAt=? WHERE id=?').run(identity.expiresAt,identity.id)
-  store.localIdentity(rotate.lease!,rotate.operation.id,policy,'sa_fakepref.fixture-rotated','new-fake-hash')
-  expect(database.prepare('SELECT expiresAt FROM service_accounts WHERE id=?').get(identity.id)).toEqual({expiresAt:identity.expiresAt})
+  expect(()=>store.disableLocalIdentity(rotate.lease!,rotate.operation.id)).toThrow(/Only Disable/)
+  store.release(rotate.lease!);now+=1000
+  const contain=store.begin('fixture-owner',policy.agentId,'disable',undefined,randomUUID())
+  store.disableLocalIdentity(contain.lease!,contain.operation.id)
+  expect(database.prepare('SELECT apiKeyHash,apiKeyPrefix,active,updatedAt FROM service_accounts WHERE id=?').get('legacy-identity')).toEqual({apiKeyHash:'legacy-hash',apiKeyPrefix:'legacypre',active:0,updatedAt:new Date(now).toISOString().replace('Z','+00:00')})
+  expect(JSON.parse(store.operation(contain.operation.id).stepsJson).iam.ok).toBe(true)
+  expect(store.result(contain.operation.id).secrets).toEqual({})
  } finally {database.close()}
 })

@@ -48,6 +48,16 @@ Existing role-assignment privilege guards apply. Creating or adding a member to
 an archived or inaccessible workspace is refused by HiveMem. Workspaces are
 managed through HiveMem's own API before enrollment.
 
+Enrollment and rotation return two credentials in `secrets`: `routerApiKey`
+(Emberpath) and `memoryToken` (HiveMem). Oathweave does not create an IAM service
+account or issue an IAM API key for an enrolled actor: no Oathweave route accepts a
+service-account API key. The `iamClientId` and `roleIds` fields stay in the
+request for client compatibility; role IDs are still checked against the
+operator's own grants, but nothing is assigned. Earlier releases also
+created an IAM service account and returned an `iamApiKey`. Those service accounts
+and stored receipts are left as they are: rotation does not change them, and
+Disable still deactivates the recorded service account.
+
 The server issues a dedicated `oathweave-enrollment` delegation token for each
 receiving product. This identity is server-owned, is not a registered public
 client, and cannot mutate Oathweave APIs. The token-exchange engine (RFC 8693)
@@ -64,8 +74,8 @@ verifies issuer, signature, audience, lifetime, session revocation, its explicit
 issuer/subject-to-product account link and authorization. No email matching or
 browser shared administrator credentials are involved.
 
-The SQLite journal and leases live in Oathweave's existing database, keyed by installation namespace plus the unchanged public actor/operation ID. The same actor ID on separate installations never binds their product records or receipts. Native IAM
-key changes and encrypted recovery receipts commit in the same transaction.
+The SQLite journal and leases live in Oathweave's existing database, keyed by installation namespace plus the unchanged public actor/operation ID. The same actor ID on separate installations never binds their product records or receipts. Disabling
+a recorded IAM service account and its journal checkpoint commit in the same transaction.
 Emberpath and HiveMem atomically persist each native key/token change together
 with their encrypted replay receipt. Retrying a remote unknown outcome uses the
 same product operation ID and exact request, so it recovers the original
@@ -99,11 +109,10 @@ assignments. Each short-lived product delegation carries its exact audience
 `hive_installation` claim. UserInfo checks that the link and the operator's
 current installation permissions still authorize those delegated permissions.
 
-Linked enrollment issues only Emberpath and HiveMem credentials. The
-`iamClientId` field remains part of the request for client compatibility, and
-`roleIds` must be empty. Legacy enrollment retains its native IAM credential
-and role assignment behavior. Linked and legacy receipts use separate journal
-namespaces.
+Linked enrollment, like single-installation enrollment, issues only Emberpath and
+HiveMem credentials. The `iamClientId` field remains part of the request for
+client compatibility, and `roleIds` must be empty. Linked and legacy receipts use
+separate journal namespaces.
 
 ## Offline legacy adoption
 

@@ -1,8 +1,6 @@
 import Database from '../db/sqlite.js'
 import { isServerId } from '@hivemagnus/hive-common/contracts'
 import { isLinkCa, isLinkOrigin } from '@hivemagnus/hive-common/link'
-import argon2 from 'argon2'
-import { nanoid } from 'nanoid'
 import { readFileSync } from 'node:fs'
 import { request } from 'node:https'
 import { z } from 'zod'
@@ -143,7 +141,9 @@ export async function runEnrollment(store: EnrollmentStore, settings: Enrollment
   if (!run.lease) return enrollmentWrite(() => store.result(run.operation.id))
   const lease = run.lease, id = run.operation.id
   try {
-    const products = settings.linked ? ['emberpath', 'hivemem'] as const : ['iam', 'emberpath', 'hivemem'] as const
+    // Enrollment and rotation issue only product credentials. Disable still contains an IAM
+    // service identity that an earlier enrollment recorded (it is skipped when there is none).
+    const products = action === 'disable' ? ['iam', 'emberpath', 'hivemem'] as const : ['emberpath', 'hivemem'] as const
     for (const product of products) {
       const current = store.operation(id), steps = JSON.parse(current.stepsJson) as Record<string, { ok?: boolean }>
       if (steps[product]?.ok) continue
@@ -153,9 +153,7 @@ export async function runEnrollment(store: EnrollmentStore, settings: Enrollment
       await enrollmentWrite(() => store.mark(lease, id, product, 'sent', 0))
       try {
         if (product === 'iam') {
-          const rawKey = 'sa_' + nanoid(8) + '.' + nanoid(32)
-          const hash = action === 'disable' ? '' : await argon2.hash(rawKey, { type: argon2.argon2id, memoryCost: 65536, timeCost: 3, parallelism: 4 })
-          await enrollmentWrite(() => store.localIdentity(lease, id, policy, rawKey, hash))
+          await enrollmentWrite(() => store.disableLocalIdentity(lease, id))
         } else {
           const deadline = enrollment.credentialExpiresAt ? new Date(enrollment.credentialExpiresAt).toISOString() : new Date(0).toISOString()
           const body = product === 'emberpath' ? { action, actorId, displayName: policy.displayName, workspaceId: policy.workspaceId, expiresAt: deadline, ...(resourceId ? { resourceId } : {}) }
@@ -172,7 +170,7 @@ export async function runEnrollment(store: EnrollmentStore, settings: Enrollment
         if (action !== 'disable') break
       }
     }
-    await enrollmentWrite(() => store.finish(lease, id, !settings.linked))
+    await enrollmentWrite(() => store.finish(lease, id))
     return enrollmentWrite(() => store.result(id))
   } finally { await enrollmentWrite(() => store.release(lease)) }
 }
