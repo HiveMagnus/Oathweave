@@ -15,7 +15,7 @@ vi.hoisted(() => {
 const { installationAudienceAllowed, installationGuardViolation, policyRegistry, PolicyRefusedError, PolicyRegistry } = await import('./policy-registry.js')
 const { clientCredentialsPolicy, machineClientPolicies } = await import('./client-policies.js')
 const { browserClientPolicies, browserIssuedMachineClients, browserPermissions, issuerForClient } = await import('./browser-policies.js')
-const { tokenExchangePolicies, BUILTIN_TOKEN_EXCHANGE_POLICIES } = await import('./token-exchange-environment.js')
+const { tokenExchangePolicies } = await import('./token-exchange-environment.js')
 
 afterEach(() => policyRegistry.clearDatabaseLayer())
 afterAll(() => {
