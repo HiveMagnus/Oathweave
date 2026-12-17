@@ -137,7 +137,7 @@ directory; prefer absolute paths.
 | `PORT` | | `4200` | Listen port |
 | `HOST` | | `127.0.0.1` | Listen address; `0.0.0.0` for remote access |
 | `REDIS_URL` | | `redis://localhost:6379` | `redis://:PASSWORD@host:6379` for an authenticated Redis |
-| `JWT_ISSUER` | | `hive-iam` | Token issuer; Hive Router expects `hive-iam` |
+| `JWT_ISSUER` | | `hive-iam` | Issuer (`iss`) of the tokens Oathweave signs |
 | `CORS_ORIGIN` | | `https://localhost` | Comma-separated browser origins, usually the URL of the UI (HiveXUI) |
 | `SEED_HIVE_PUBLIC_URL` | | | Public URL of the UI, e.g. `https://hive.example.com`; sets the built-in clients' redirect URIs on first start |
 | `TLS_CERT_PATH` / `TLS_KEY_PATH` | | | Serve HTTPS with these PEM files |
