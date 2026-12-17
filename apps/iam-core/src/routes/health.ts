@@ -1,7 +1,7 @@
 import { metadata } from '../release/runtime.js'
 import { PACKAGE_ROOT } from '../cli/paths.js'
 import { auditEnqueueHealth } from '../services/audit-service.js'
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { prisma } from '../db/client.js'
 import { redisConnection } from '../queue/audit-queue.js'
 import { IAM_VERSION } from '../config/version.js'
@@ -12,6 +12,12 @@ import type { HealthCheck } from '../types/index.js'
 export const healthRouter = new Hono()
 
 const CHECK_TIMEOUT_MS = 1500
+
+let releaseMetadata: ReturnType<typeof metadata> | undefined
+/** The release fields of package.json, read on first use: they do not change while the server runs. */
+function releaseFields(): ReturnType<typeof metadata> {
+  return (releaseMetadata ??= metadata(PACKAGE_ROOT))
+}
 
 interface QueryableDatabase {
   $queryRawUnsafe(query: string): Promise<unknown>
@@ -87,7 +93,7 @@ export async function buildIamDependencyReport(clients: IamHealthClients = { dat
 
   return {
     status: allPass ? 'healthy' : 'degraded',
-    ...metadata(PACKAGE_ROOT),
+    ...releaseFields(),
     version: IAM_VERSION,
     uptime: Math.floor(process.uptime()),
     timestamp: new Date().toISOString(),
@@ -96,17 +102,15 @@ export async function buildIamDependencyReport(clients: IamHealthClients = { dat
   }
 }
 
-function statusCodeFor(report: IamDependencyReport): 200 | 503 {
-  return report.status === 'healthy' ? 200 : 503
+async function dependencyReport(c: Context): Promise<Response> {
+  const report = await buildIamDependencyReport()
+  return c.json(report, report.status === 'healthy' ? 200 : 503)
 }
 
-healthRouter.get('/', async (c) => {
-  const report = await buildIamDependencyReport()
-  return c.json(report, statusCodeFor(report))
-})
+healthRouter.get('/', dependencyReport)
 
 healthRouter.get('/live', (c) => c.json({
-  ...metadata(PACKAGE_ROOT),
+  ...releaseFields(),
   status: 'ok',
   version: IAM_VERSION,
   uptime: Math.floor(process.uptime()),
@@ -115,12 +119,5 @@ healthRouter.get('/live', (c) => c.json({
   checks: [{ name: 'process', status: 'pass', message: 'running' }],
 }))
 
-healthRouter.get('/dependencies', async (c) => {
-  const report = await buildIamDependencyReport()
-  return c.json(report, statusCodeFor(report))
-})
-
-healthRouter.get('/ready', async (c) => {
-  const report = await buildIamDependencyReport()
-  return c.json(report, statusCodeFor(report))
-})
+healthRouter.get('/dependencies', dependencyReport)
+healthRouter.get('/ready', dependencyReport)

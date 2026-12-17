@@ -29,7 +29,6 @@ import type { ActorClaim } from './actor-claim.js'
 import { parsePermissionList, userTokenGrants, type TokenGrants } from './effective-grants.js'
 import { TOKEN_EXCHANGE_GRANT, type SubjectTokenTypeName } from './token-exchange-policy.js'
 import { policyRegistry, type EffectiveTokenExchangePolicy, type TokenExchangeAudience } from './policy-registry.js'
-import { IAM_API_AUDIENCE } from './token-exchange-environment.js'
 import { findRefreshToken, scopeTokens, verifyAccessToken, type AccessTokenPayload } from './token-service.js'
 import { issuerForClient } from './browser-policies.js'
 import { managedClientIds } from './machine-client-secrets.js'
@@ -56,7 +55,6 @@ const SUBJECT_TOKEN_TYPES: Readonly<Record<string, SubjectTokenTypeName>> = {
 
 // The environment layer of the policies (the built-in policy and IAM_TOKEN_EXCHANGE_POLICIES)
 // is in token-exchange-environment.ts; the policy registry layers stored policies on top.
-export { BUILTIN_TOKEN_EXCHANGE_POLICIES, IAM_API_AUDIENCE, tokenExchangePolicies } from './token-exchange-environment.js'
 
 /**
  * The clients IAM_MACHINE_CLIENT_SECRETS names. The installation's configuration owns them, so a

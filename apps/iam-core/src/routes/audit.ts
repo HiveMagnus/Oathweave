@@ -93,11 +93,13 @@ auditRouter.get('/', authMiddleware, requirePermission('iam:audit:read'), async 
 auditRouter.get('/stats', authMiddleware, requirePermission('iam:audit:read'), async (c) => {
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) // last 30 days
 
-  const [totalEvents, failureCount, deniedCount, successCount, byCategoryRaw] = await Promise.all([
-    prisma.auditEvent.count({ where: { timestamp: { gte: since } } }),
-    prisma.auditEvent.count({ where: { outcome: 'FAILURE', timestamp: { gte: since } } }),
-    prisma.auditEvent.count({ where: { outcome: 'DENIED', timestamp: { gte: since } } }),
-    prisma.auditEvent.count({ where: { outcome: 'SUCCESS', timestamp: { gte: since } } }),
+  // Two passes over the window instead of one per count: every row has an outcome and a category.
+  const [byOutcomeRaw, byCategoryRaw] = await Promise.all([
+    prisma.auditEvent.groupBy({
+      by: ['outcome'],
+      _count: { id: true },
+      where: { timestamp: { gte: since } },
+    }),
     prisma.auditEvent.groupBy({
       by: ['category'],
       _count: { id: true },
@@ -105,12 +107,24 @@ auditRouter.get('/stats', authMiddleware, requirePermission('iam:audit:read'), a
     }),
   ])
 
+  const byOutcome: Record<string, number> = {}
+  let totalEvents = 0
+  for (const row of byOutcomeRaw) {
+    byOutcome[row.outcome] = row._count.id
+    totalEvents += row._count.id
+  }
   const byCategory: Record<string, number> = {}
   for (const row of byCategoryRaw) {
     byCategory[row.category] = row._count.id
   }
 
-  return c.json({ totalEvents, successCount, failureCount, deniedCount, byCategory })
+  return c.json({
+    totalEvents,
+    successCount: byOutcome['SUCCESS'] ?? 0,
+    failureCount: byOutcome['FAILURE'] ?? 0,
+    deniedCount: byOutcome['DENIED'] ?? 0,
+    byCategory,
+  })
 })
 
 // GET /audit/export — Export audit events as CSV, JSON, or syslog CEF format
