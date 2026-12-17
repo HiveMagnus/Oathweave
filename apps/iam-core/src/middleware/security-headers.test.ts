@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Hono } from 'hono'
-import { securityHeaders } from './security-headers.js'
+import { allowPublicCaching, securityHeaders } from './security-headers.js'
 
 const EXPECTED = {
   'x-content-type-options': 'nosniff',
@@ -28,6 +28,26 @@ function app(): Hono {
     c.header('X-Route', 'kept')
     return c.text('own')
   })
+  // A public document that may keep its own caching.
+  hono.get('/public', (c) => {
+    c.header('Cache-Control', 'public, max-age=300')
+    allowPublicCaching(c)
+    return c.json({ public: true })
+  })
+  hono.get('/public-without-own', (c) => {
+    allowPublicCaching(c)
+    return c.json({ public: true })
+  })
+  hono.get('/public-fails', (c) => {
+    c.header('Cache-Control', 'public, max-age=300')
+    allowPublicCaching(c)
+    throw new Error('fixture failure')
+  })
+  hono.get('/public-not-found', (c) => {
+    c.header('Cache-Control', 'public, max-age=300')
+    allowPublicCaching(c)
+    return c.json({ error: 'NOT_FOUND' }, 404)
+  })
   return hono
 }
 
@@ -41,6 +61,17 @@ describe('securityHeaders', () => {
     const response = await app().request('/own')
     expect(Object.fromEntries([...response.headers].filter(([name]) => name in EXPECTED))).toEqual(EXPECTED)
     expect(response.headers.get('x-route')).toBe('kept')
+  })
+
+  it('lets a route that allows public caching keep its Cache-Control, and nothing else', async () => {
+    const response = await app().request('/public')
+    expect(response.headers.get('cache-control')).toBe('public, max-age=300')
+    expect(Object.fromEntries([...response.headers].filter(([name]) => name in EXPECTED))).toEqual({ ...EXPECTED, 'cache-control': 'public, max-age=300' })
+  })
+
+  it.each(['/public-without-own', '/public-fails', '/public-not-found'])('still sends no-store from %s', async (path) => {
+    const response = await app().request(path)
+    expect(Object.fromEntries([...response.headers].filter(([name]) => name in EXPECTED))).toEqual(EXPECTED)
   })
 
   it.each([['/missing', 404], ['/throws', 500]])('also sets them on the answer to %s', async (path, status) => {

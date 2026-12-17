@@ -9,7 +9,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { env } from './config/env.js'
 import { errorHandler } from './middleware/error-handler.js'
 import { accessLoggerMiddleware, requestLoggerMiddleware } from './middleware/request-logger.js'
-import { securityHeaders } from './middleware/security-headers.js'
+import { allowPublicCaching, securityHeaders } from './middleware/security-headers.js'
 import { healthRouter } from './routes/health.js'
 import { authRouter } from './routes/auth.js'
 import { usersRouter } from './routes/users.js'
@@ -99,6 +99,7 @@ export function createApp(): Hono {
         new URL(env.IAM_BROWSER_ISSUER).hostname !== env.WEBAUTHN_RP_ID)
       return c.json({ error: 'NOT_FOUND' }, 404)
     c.header('Cache-Control', 'public, max-age=300')
+    allowPublicCaching(c)
     return c.json({ origins: [origin] })
   })
 

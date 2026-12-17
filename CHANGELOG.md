@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Enrollment no longer issues an unusable IAM API key.** Single-installation enrollment and
+  rotation return only `routerApiKey` and `memoryToken`, as linked enrollment already did. They no
+  longer create an IAM service account or return `iamApiKey`, which no route accepted. Service
+  accounts from earlier enrollments are left as they are; Disable still deactivates them. Clients
+  that expect `iamApiKey` in `secrets` must stop doing so. See
+  [identity enrollment](docs/IDENTITY_ENROLLMENT.md).
+- **Trusted devices are described as what they are.** A trusted device is a record for the user
+  and administrators; it does not change sign-in or MFA. The unused trust check is removed, and the
+  docs no longer list device trust as a sign-in feature.
+- **The audit live tail (`GET /api/v1/audit/stream`) starts at the current end of the log**
+  instead of replaying the whole log, resumes after the event named in `Last-Event-ID`, no longer
+  skips rows that share a timestamp, and stops reading the database when the client disconnects.
+- **The WebAuthn related-origins document keeps its five-minute public caching.** Every other
+  answer still sends `Cache-Control: no-store`.
+
 ## [2.13.1] - 2026-12-16
 
 - Refresh the Node HTTP adapter to 2.1.13 and pin the queue dependency on semver 7.8.6. Refresh the development-only Vite lock.
