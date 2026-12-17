@@ -21,7 +21,9 @@ append-only audit trail. It is the identity service of the
 - OAuth 2.0 Authorization Code + PKCE, Client Credentials and Device Authorization (RFC 8628) flows,
   and Token Exchange (RFC 8693) delegation for suite services (`IAM_TOKEN_EXCHANGE_POLICIES`)
 - Users, roles, groups, service accounts and per-client permission allowlists
-- TOTP and WebAuthn/FIDO2 multi-factor authentication, step-up and device trust
+- TOTP and WebAuthn/FIDO2 multi-factor authentication and step-up
+- A list of each user's trusted devices (`/api/v1/devices`). It is a record for the user and
+  administrators and does not change how sign-in works: a trusted device still needs every factor
 - Passwordless sign-in with a discoverable passkey (`POST /api/v1/mfa/webauthn/passwordless/options`,
   then `/passwordless/authenticate`); `IAM_PASSWORDLESS_PASSKEYS=false` turns it off
 - Argon2id password hashing, password policy and breach checks

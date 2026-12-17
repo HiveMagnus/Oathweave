@@ -147,7 +147,7 @@ record the token-exchange grant as well.
 - `/api/v1/tokens`
 - `/api/v1/sessions`
 - `/api/v1/system-users`
-- `/api/v1/devices`
+- `/api/v1/devices` (the user's trusted devices: a record only; sign-in and MFA do not read it)
 - `/api/v1/password-policy`
 - `/api/v1/audit`
 - `/api/v1/enrollments`

@@ -37,7 +37,8 @@ operational scripts used to deploy and maintain them.
 - RS256 access tokens with rotating refresh tokens and a JWKS endpoint
 - OAuth 2.0 Authorization Code + PKCE and Client Credentials flows, OIDC discovery
 - Users, roles, groups, service accounts, and per-client permission allowlists
-- TOTP and WebAuthn/FIDO2 multi-factor authentication, step-up, device trust
+- TOTP and WebAuthn/FIDO2 multi-factor authentication and step-up
+- A record of each user's trusted devices, for the user and administrators; it does not change how sign-in works
 - Argon2id password hashing, password policy, and breach checks
 - Append-only daily audit log files plus queryable audit APIs
 - Liveness, readiness, and dependency health endpoints

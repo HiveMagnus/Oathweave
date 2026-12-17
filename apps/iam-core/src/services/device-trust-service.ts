@@ -1,6 +1,12 @@
 import { prisma } from '../db/client.js'
 import { createHash } from 'node:crypto'
 
+/*
+ * Trusted devices are a record for the user and administrators. They do not change how sign-in
+ * works: no sign-in, MFA or step-up decision reads them. The fingerprint is only the user agent
+ * and accepted languages, which any client can copy, so it must never stand in for a factor.
+ */
+
 /**
  * Compute a device fingerprint from user-agent and other characteristics.
  */
@@ -10,17 +16,6 @@ export function computeDeviceFingerprint(userAgent?: string, acceptLanguage?: st
     acceptLanguage ?? '',
   ].join('|')
   return createHash('sha256').update(raw).digest('hex').slice(0, 32)
-}
-
-/**
- * Check if a device is trusted for a given user.
- */
-export async function isDeviceTrusted(userId: string, fingerprint: string): Promise<boolean> {
-  const device = await prisma.trustedDevice.findUnique({
-    where: { userId_fingerprint: { userId, fingerprint } },
-    select: { trusted: true },
-  })
-  return device?.trusted ?? false
 }
 
 /**
@@ -96,7 +91,7 @@ export async function deleteTrustedDevice(userId: string, deviceId: string): Pro
 
 /**
  * Assess device posture based on session context.
- * Returns a posture score and assessment flags.
+ * Returns a posture score and assessment flags, for display only: nothing gates on them.
  */
 export async function assessDevicePosture(
   userId: string,
