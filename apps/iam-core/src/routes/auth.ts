@@ -651,7 +651,8 @@ authRouter.post(
 authRouter.get('/public-key', async (c) => {
   const pem = await getPublicKeyPem()
   c.header('Content-Type', 'application/x-pem-file')
-  c.header('Cache-Control', 'public, max-age=3600')
+  // Not cacheable: a shared cache must never hide a rotated signing key.
+  c.header('Cache-Control', 'no-store')
   return c.text(pem)
 })
 

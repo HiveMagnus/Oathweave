@@ -18,6 +18,10 @@
   skips rows that share a timestamp, and stops reading the database when the client disconnects.
 - **The WebAuthn related-origins document keeps its five-minute public caching.** Every other
   answer still sends `Cache-Control: no-store`.
+- **Native OpenID discovery keeps its five-minute public caching** (its 503 stays `no-store`).
+  The JWKS and `/auth/public-key` answers now set the `no-store` they were already sent with,
+  instead of a `max-age=3600` that was always overwritten: a shared cache must never hide a
+  rotated signing key.
 
 ## [2.13.1] - 2026-12-16
 
