@@ -1333,8 +1333,10 @@ export function buildOpenApiSpec() {
       get: {
         tags: ['Audit'],
         summary: 'SSE live tail of audit events',
+        description: 'Starts at the current end of the log and sends each new event once, in (timestamp, id) order, as a `data:` line with the event as JSON. To resume after a reconnect, send the `id` of the last event received in `Last-Event-ID`; an unknown ID starts at the current end. Polling stops when the client disconnects.',
         operationId: 'streamAuditEvents',
         security: [{ BearerAuth: [] }],
+        parameters: [{ name: 'Last-Event-ID', in: 'header', required: false, description: 'The `id` of the last event received; the stream resumes after it', schema: { type: 'string', maxLength: 64 } }],
         responses: {
           200: {
             description: 'Server-Sent Events stream',

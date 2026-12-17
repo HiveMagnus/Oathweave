@@ -28,6 +28,7 @@ import {
 import { Hono, type Context } from 'hono'
 import { prisma } from '../db/client.js'
 import { authMiddleware } from '../middleware/auth.js'
+import { allowPublicCaching } from '../middleware/security-headers.js'
 import { parseBody } from '../utils/validate.js'
 import { getClientIp } from '../utils/ip.js'
 import { ApiError, type Principal } from '../types/index.js'
@@ -688,12 +689,14 @@ export function nativeDiscovery(c: Context): Response {
   }
   // Built from configuration alone, so a short shared cache is safe; a URL change shows within minutes.
   c.header('Cache-Control', 'public, max-age=300')
+  allowPublicCaching(c)
   return c.json(configuration)
 }
 
 // ── GET /jwks — JSON Web Key Set ──
 oauthRouter.get('/jwks', async (c) => {
-  c.header('Cache-Control', 'public, max-age=3600')
+  // Not cacheable: a shared cache must never hide a rotated or withdrawn signing key.
+  c.header('Cache-Control', 'no-store')
   const jwks = await getJwks()
   return c.json(jwks)
 })

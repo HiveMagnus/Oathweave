@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
 import Database from '../db/sqlite.js'
-import { nanoid } from 'nanoid'
 import type { z } from 'zod'
 import type { EnrollmentRequestSchema } from '../schemas/enrollments.js'
 import { ApiError } from '../types/index.js'
@@ -14,7 +13,9 @@ export interface Operation { id: string; bindingKey: string; actorId: string; ow
 export interface Lease { bindingKey: string; token: string }
 export const enrollmentDigest = (input: string): string => createHash('sha256').update(input).digest('hex')
 const keys = { iam: 'iamId', emberpath: 'routerKeyId', hivemem: 'memoryId' } as const
-const secretNames = { iam: 'iamApiKey', emberpath: 'routerApiKey', hivemem: 'memoryToken' } as const
+// Only the products issue credentials. Enrollment no longer mints an IAM service-account API key:
+// no Oathweave route accepts one. Receipts stored before that change keep what they hold.
+const secretNames = { emberpath: 'routerApiKey', hivemem: 'memoryToken' } as const
 export type EnrollmentProduct = keyof typeof keys
 function visibleReceipt(value: string): Record<string, string> {
   const parsed: unknown = JSON.parse(value)
@@ -92,7 +93,10 @@ export class EnrollmentStore {
       this.fence(lease)
       const row = this.operation(operationId), steps = JSON.parse(row.stepsJson) as Record<string, Step>, identifiers = JSON.parse(row.identifiersJson) as Record<string, string>
       const secrets = row.encryptedSecrets ? JSON.parse(this.cipher.decrypt(row.encryptedSecrets)) as Record<string, string> : {}
-      if (secret) secrets[secretNames[product]] = secret
+      if (secret) {
+        if (product === 'iam') throw new ApiError(500, 'INTERNAL_ERROR', 'Enrollment does not issue IAM credentials')
+        secrets[secretNames[product]] = secret
+      }
       identifiers[{ iam: 'iamServiceAccountId', emberpath: 'routerClientKeyId', hivemem: 'memoryAgentId' }[product]] = resourceId
       steps[product] = { service: product, state: 'completed', status: 200, ok: true }
       const expiry = Object.keys(secrets).length ? Math.min(row.receiptExpiresAt ?? this.now() + 900_000, this.get(row.actorId).credentialExpiresAt ?? this.now() + 900_000) : null
@@ -101,31 +105,20 @@ export class EnrollmentStore {
       this.database.prepare(`UPDATE ActorEnrollment SET ${keys[product]} = ?, updatedAt = ? WHERE actorId = ?`).run(resourceId, this.now(), this.key(row.actorId))
     })
   }
-  /** IAM key mutation and checkpoint share the same SQLite transaction. The slow
-   * Argon2 hash is prepared before this method, outside the writer transaction. */
-  localIdentity(lease: Lease, operationId: string, policy: Policy, rawKey: string, hash: string): void {
+  /** Disable contains the IAM service identity an earlier enrollment recorded. Enrollment no
+   * longer creates or rotates these identities. The change and its checkpoint share one transaction. */
+  disableLocalIdentity(lease: Lease, operationId: string): void {
     this.transaction(() => {
       this.fence(lease)
-      const row = this.operation(operationId), enrollment = this.get(row.actorId)
-      const id = enrollment.iamId ?? nanoid()
-      if (row.action === 'enroll') {
-        if (!this.database.prepare('SELECT id FROM clients WHERE id = ? AND active = 1').get(policy.iamClientId)) throw new ApiError(400, 'INVALID_CLIENT', 'Enrollment client is missing or disabled')
-        this.database.prepare('INSERT INTO service_accounts (id,name,description,clientId,apiKeyHash,apiKeyPrefix,active,allowedIps,expiresAt,createdBy,createdAt,updatedAt) VALUES (?,?,?,?,?,?,1,?,?,?,?,?)').run(id, 'actor:' + this.installationId + ':' + policy.agentId, policy.description, policy.iamClientId, hash, rawKey.slice(3).split('.')[0]!, JSON.stringify(policy.allowedIps), enrollment.credentialExpiresAt === null ? null : new Date(enrollment.credentialExpiresAt).toISOString().replace('Z', '+00:00'), row.ownerId, new Date(this.now()).toISOString().replace('Z', '+00:00'), new Date(this.now()).toISOString().replace('Z', '+00:00'))
-        for (const roleId of policy.roleIds) this.database.prepare('INSERT INTO service_account_role_assignments (serviceAccountId,roleId,grantedAt) VALUES (?,?,?)').run(id, roleId, new Date(this.now()).toISOString().replace('Z', '+00:00'))
-      } else {
-        const existing = this.database.prepare('SELECT active,expiresAt FROM service_accounts WHERE id = ?').get(id) as { active: number; expiresAt: number | string | null } | undefined
-        if (row.action !== 'disable' && (!existing?.active || existing.expiresAt !== null && (typeof existing.expiresAt === 'number' ? existing.expiresAt : Date.parse(existing.expiresAt)) <= this.now())) throw new ApiError(409, 'IDENTITY_UNAVAILABLE', 'The existing service identity is missing, disabled or expired')
-        const result = row.action === 'disable'
-          ? this.database.prepare('UPDATE service_accounts SET active = 0, updatedAt = ? WHERE id = ?').run(new Date(this.now()).toISOString().replace('Z', '+00:00'), id)
-          : this.database.prepare('UPDATE service_accounts SET apiKeyHash = ?, apiKeyPrefix = ?, updatedAt = ? WHERE id = ? AND active = 1').run(hash, rawKey.slice(3).split('.')[0]!, new Date(this.now()).toISOString().replace('Z', '+00:00'), id)
-        if (!result.changes) throw new ApiError(409, 'IDENTITY_UNAVAILABLE', 'The existing service identity is missing, disabled or expired')
-      }
+      const row = this.operation(operationId), id = this.get(row.actorId).iamId
+      if (row.action !== 'disable' || !id) throw new ApiError(409, 'IDENTITY_UNAVAILABLE', 'Only Disable changes a recorded service identity')
+      if (!this.database.prepare('UPDATE service_accounts SET active = 0, updatedAt = ? WHERE id = ?').run(new Date(this.now()).toISOString().replace('Z', '+00:00'), id).changes) throw new ApiError(409, 'IDENTITY_UNAVAILABLE', 'The existing service identity is missing, disabled or expired')
       // complete() also takes a transaction; better-sqlite3 nests with savepoints.
-      this.complete(lease, operationId, 'iam', id, row.action === 'disable' ? undefined : rawKey)
+      this.complete(lease, operationId, 'iam', id)
     })
   }
-  finish(lease: Lease, operationId: string, includeIam = true): void {
-    this.transaction(() => { this.fence(lease); const row = this.operation(operationId), steps = JSON.parse(row.stepsJson) as Record<string, Step>; const required = row.action === 'disable' ? Object.entries(JSON.parse(row.identifiersJson) as Record<string, string | null>).filter(([, id]) => id).map(([key]) => ({ iamServiceAccountId: 'iam', routerClientKeyId: 'emberpath', memoryAgentId: 'hivemem' })[key]) : (includeIam ? ['iam', 'emberpath', 'hivemem'] : ['emberpath', 'hivemem']); const done = required.every(product => product && steps[product]?.ok); this.database.prepare('UPDATE ActorLifecycleOperation SET status = ?, updatedAt = ? WHERE id = ?').run(done ? 'completed' : 'partial', this.now(), this.key(operationId)); if (done) this.database.prepare('UPDATE ActorEnrollment SET status = ?, updatedAt = ? WHERE actorId = ?').run(row.action === 'disable' ? 'contained' : 'completed', this.now(), this.key(row.actorId)) })
+  finish(lease: Lease, operationId: string): void {
+    this.transaction(() => { this.fence(lease); const row = this.operation(operationId), steps = JSON.parse(row.stepsJson) as Record<string, Step>; const required = row.action === 'disable' ? Object.entries(JSON.parse(row.identifiersJson) as Record<string, string | null>).filter(([, id]) => id).map(([key]) => ({ iamServiceAccountId: 'iam', routerClientKeyId: 'emberpath', memoryAgentId: 'hivemem' })[key]) : ['emberpath', 'hivemem']; const done = required.every(product => product && steps[product]?.ok); this.database.prepare('UPDATE ActorLifecycleOperation SET status = ?, updatedAt = ? WHERE id = ?').run(done ? 'completed' : 'partial', this.now(), this.key(operationId)); if (done) this.database.prepare('UPDATE ActorEnrollment SET status = ?, updatedAt = ? WHERE actorId = ?').run(row.action === 'disable' ? 'contained' : 'completed', this.now(), this.key(row.actorId)) })
   }
   result(operationId: string) {
     this.expire()

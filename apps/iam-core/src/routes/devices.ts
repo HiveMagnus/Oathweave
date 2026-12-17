@@ -11,6 +11,11 @@ import {
   assessDevicePosture,
 } from '../services/device-trust-service.js'
 
+/**
+ * The signed-in user's trusted devices. A trusted device is a record for the user and
+ * administrators; it does not change how sign-in works (a trusted device still needs every factor
+ * the account requires). The fingerprint is the user agent and accepted languages.
+ */
 export const devicesRouter = new Hono()
 
 devicesRouter.use('*', authMiddleware)
@@ -27,7 +32,7 @@ devicesRouter.get('/', async (c) => {
 
 /**
  * POST /devices/trust
- * Register the current device as trusted.
+ * Record the current device as trusted. This skips no sign-in or MFA step.
  */
 devicesRouter.post('/trust', async (c) => {
   const principal = c.get('principal')
@@ -114,7 +119,7 @@ devicesRouter.delete('/:id', async (c) => {
 
 /**
  * GET /devices/posture
- * Assess the posture of the current device.
+ * Assess the posture of the current device, for display. Sign-in does not use it.
  */
 devicesRouter.get('/posture', async (c) => {
   const principal = c.get('principal')
