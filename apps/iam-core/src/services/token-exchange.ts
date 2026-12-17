@@ -55,7 +55,6 @@ const SUBJECT_TOKEN_TYPES: Readonly<Record<string, SubjectTokenTypeName>> = {
 
 // The environment layer of the policies (the built-in policy and IAM_TOKEN_EXCHANGE_POLICIES)
 // is in token-exchange-environment.ts; the policy registry layers stored policies on top.
-export { BUILTIN_TOKEN_EXCHANGE_POLICIES, IAM_API_AUDIENCE, tokenExchangePolicies } from './token-exchange-environment.js'
 
 /**
  * The clients IAM_MACHINE_CLIENT_SECRETS names. The installation's configuration owns them, so a
