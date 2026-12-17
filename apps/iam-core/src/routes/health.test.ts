@@ -14,6 +14,7 @@ vi.mock('../queue/audit-queue.js', () => ({
 }))
 
 const { healthRouter, buildIamDependencyReport } = await import('./health.js')
+const { IAM_VERSION } = await import('../config/version.js')
 
 describe('IAM health routes', () => {
   it('builds a healthy dependency report', async () => {
@@ -48,6 +49,20 @@ describe('IAM health routes', () => {
     expect(response.status).toBe(200)
     expect(body.status).toBe('ok')
     expect(body.checks).toEqual([expect.objectContaining({ name: 'process', status: 'pass' })])
+  })
+
+  it.each(['/ready', '/dependencies', '/'])('answers %s with the dependency report and its release fields', async (path) => {
+    const response = await healthRouter.request(path)
+    const body = await response.json() as Record<string, unknown>
+    expect(response.status).toBe(200)
+    expect(Object.keys(body)).toEqual(['status', 'version', 'release', 'protocol', 'uptime', 'timestamp', 'authLimitsRelaxed', 'checks'])
+    expect(body).toMatchObject({ status: 'healthy', version: IAM_VERSION, release: expect.any(String), protocol: 1 })
+  })
+
+  it('answers /live with the release fields and no dependency checks', async () => {
+    const body = await (await healthRouter.request('/live')).json() as Record<string, unknown>
+    expect(Object.keys(body)).toEqual(['version', 'release', 'protocol', 'status', 'uptime', 'timestamp', 'authLimitsRelaxed', 'checks'])
+    expect(body).toMatchObject({ status: 'ok', version: IAM_VERSION, release: expect.any(String), protocol: 1 })
   })
 
   it.each(['/live', '/ready', '/dependencies', '/'])('reports only a boolean relaxed-limits state on %s', async (path) => {
