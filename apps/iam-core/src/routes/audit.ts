@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { Hono } from 'hono'
 import { streamText } from 'hono/streaming'
 import { timingSafeEqualString } from '@hivemagnus/hive-common/secrets'
@@ -211,44 +212,58 @@ auditRouter.get('/export', authMiddleware, requirePermission('iam:audit:read'), 
   return c.text(csvHeader + csvRows.join('\n'))
 })
 
-// GET /audit/stream — SSE live tail (polling from the DB, no BullMQ pub/sub needed)
+// GET /audit/stream — SSE live tail (polling from the DB, no BullMQ pub/sub needed).
+// It starts at the current end of the log, or just after the event a reconnecting client names in
+// Last-Event-ID (an event's `id`). Rows are read in (timestamp, id) order from a cursor on both,
+// so rows that share a timestamp are neither skipped nor repeated. It stops when the client leaves.
+const STREAM_PAGE_SIZE = 20
+const STREAM_POLL_MS = 2000
+const STREAM_KEEPALIVE_MS = 30_000
+type StreamCursor = Pick<AuditEvent, 'timestamp' | 'id'>
+
+async function streamStart(lastEventId: string | undefined): Promise<StreamCursor | null> {
+  const resumeAfter = lastEventId && lastEventId.length <= 64
+    ? await prisma.auditEvent.findUnique({ where: { id: lastEventId }, select: { timestamp: true, id: true } })
+    : null
+  return resumeAfter ?? prisma.auditEvent.findFirst({ orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], select: { timestamp: true, id: true } })
+}
+
 auditRouter.get('/stream', authMiddleware, requirePermission('iam:audit:read'), async (c) => {
+  const lastEventId = c.req.header('last-event-id')?.trim()
+  const request = c.req.raw.signal
   return streamText(c, async (stream) => {
-    let lastTimestamp: Date | null = null
-    let alive = true
+    const left = new AbortController()
+    const leave = () => left.abort()
+    stream.onAbort(leave)
+    request.addEventListener('abort', leave, { once: true })
+    if (request.aborted) leave()
+    const heartbeat = setInterval(() => { void stream.write(': keepalive\n\n') }, STREAM_KEEPALIVE_MS)
+    try {
+      let cursor = await streamStart(lastEventId)
 
-    // Send initial keepalive
-    await stream.write(': keepalive\n\n')
+      // Send initial keepalive
+      await stream.write(': keepalive\n\n')
 
-    const heartbeat = setInterval(async () => {
-      try {
-        await stream.write(': keepalive\n\n')
-      } catch {
-        alive = false
-      }
-    }, 30_000)
+      while (!left.signal.aborted) {
+        const events: AuditEvent[] = await prisma.auditEvent.findMany({
+          ...(cursor ? { where: { OR: [{ timestamp: { gt: cursor.timestamp } }, { timestamp: cursor.timestamp, id: { gt: cursor.id } }] } } : {}),
+          orderBy: [{ timestamp: 'asc' }, { id: 'asc' }],
+          take: STREAM_PAGE_SIZE,
+        })
 
-    while (alive) {
-      await new Promise((r) => setTimeout(r, 2000))
-
-      const events: AuditEvent[] = await prisma.auditEvent.findMany({
-        ...(lastTimestamp ? { where: { timestamp: { gt: lastTimestamp } } } : {}),
-        orderBy: { timestamp: 'asc' },
-        take: 20,
-      })
-
-      for (const evt of events) {
-        lastTimestamp = evt.timestamp
-        try {
+        for (const evt of events) {
+          if (left.signal.aborted) break
           await stream.write(`data: ${JSON.stringify(evt)}\n\n`)
-        } catch {
-          alive = false
-          break
+          cursor = { timestamp: evt.timestamp, id: evt.id }
         }
-      }
-    }
 
-    clearInterval(heartbeat)
+        // A full page means more rows are waiting: read on without pausing.
+        if (events.length < STREAM_PAGE_SIZE) await delay(STREAM_POLL_MS, undefined, { signal: left.signal }).catch(() => undefined)
+      }
+    } finally {
+      clearInterval(heartbeat)
+      request.removeEventListener('abort', leave)
+    }
   })
 })
 
