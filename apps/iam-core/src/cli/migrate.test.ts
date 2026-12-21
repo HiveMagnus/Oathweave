@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import Database from '../db/sqlite.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { applyMigrations, needsBootstrap, planMigrations, readLocalMigrations } from './migrate.js'
-import { MIGRATIONS_DIR } from './paths.js'
+import { MIGRATIONS_DIR, PACKAGE_ROOT } from './paths.js'
+import { migrationReview, ownRelease } from '../release/runtime.js'
 
 const temps: string[] = []
 function temp(): string {
@@ -37,6 +38,26 @@ function rows(path: string) {
 
 describe('bundled migrator', () => {
   const local = readLocalMigrations(MIGRATIONS_DIR)
+
+  it('keeps the released IAM history in order and excludes other products from review', async () => {
+    const release = ownRelease(PACKAGE_ROOT)
+    const iam = release.migrations.filter(m => m.component === 'iam')
+    const history = iam.map(m => [m.id, m.checksum])
+    expect(history).toEqual(local.map(m => [m.name, m.checksum]))
+    // Freeze the 23 released pairs only. Later migrations can extend this prefix.
+    const digest = createHash('sha256').update(JSON.stringify(history.slice(0, 23))).digest('hex')
+    expect(digest).toBe('fddf08d0e9d441e8b355af76ad146af9bb909a842c50e3b83b5eb1c4570d0a54')
+
+    const path = join(temp(), 'iam.db')
+    await applyMigrations(path, copyMigrations(23))
+    expect(planMigrations(path, MIGRATIONS_DIR)).toMatchObject({
+      applied: iam.slice(0, 23).map(m => m.id),
+      pending: iam.slice(23).map(m => m.id),
+      warnings: [],
+    })
+    const foreign = { ...iam[0]!, component: 'router' as const, impact: 'slow' as const }
+    expect(migrationReview({ ...release, migrations: [...iam.slice(0, 23), foreign] }, 'iam')).toEqual({ warnings: [] })
+  })
 
   it('creates a fresh database with Prisma-compatible history', async () => {
     const path = join(temp(), 'iam.db')
