@@ -13,7 +13,7 @@
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present && node --test scripts/check-node-runtime.test.mjs scripts/workflow-pins.test.mjs scripts/check-doc-versions.test.mjs",
+    "test": "npm run test --workspaces --if-present && node --test scripts/dependency-locks.test.mjs scripts/check-node-runtime.test.mjs scripts/workflow-pins.test.mjs scripts/check-doc-versions.test.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "iam-core:build": "npm --workspace @hivemagnus/oathweave run build",
     "iam-core:test": "npm --workspace @hivemagnus/oathweave test",
@@ -32,9 +32,6 @@
     "check:browser": "node scripts/export-browser-contracts.mjs --check && tsc --noEmit --strict --skipLibCheck --target es2022 --module nodenext docs/browser-contracts.ts"
   },
   "overrides": {
-    "bullmq": {
-      "semver": "7.8.6"
-    },
     "@hono/node-server": "2.1.13",
     "fast-uri": "3.1.9",
     "hono": "4.13.18",
