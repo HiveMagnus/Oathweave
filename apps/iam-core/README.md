@@ -259,9 +259,10 @@ To build one yourself from a clone, run `docker build -t oathweave:local .` from
 repository root; the build uses the root [`Dockerfile`](../../Dockerfile) and this
 source, not an npm package.
 
-[`docker/compose.yml`](docker/compose.yml) is the Compose example from the legacy 1.x
-line. It builds or pulls `ghcr.io/cheftaco/hive-iam-server` and does not run
-Oathweave 2.x.
+The [legacy Compose example](docker/compose.yml) is for an existing Hive IAM 1.x
+installation only. Set `IAM_IMAGE` to the exact image you previously used. The old
+monorepo build context is absent from this repository. Keep legacy volumes separate.
+For a new installation, [run the Oathweave image](#run-the-container-image).
 
 ## Health
 

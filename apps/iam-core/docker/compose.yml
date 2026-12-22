@@ -1,11 +1,7 @@
-# Example: Hive IAM plus Redis with Docker Compose.
-#
-#   cd services/hive-iam/apps/iam-core/docker
-#   cp .env.example .env      # fill in every required value, then chmod 600 .env
-#   docker compose up -d --build                 # or, with the published image:
-#   IAM_IMAGE=ghcr.io/cheftaco/hive-iam-server:1 docker compose up -d --no-build
-#   curl http://127.0.0.1:4200/api/v1/health/ready
-#
+# Historical Hive IAM 1.x configuration for existing deployments only.
+# For Oathweave 2.x see ../README.md, "Run the container image".
+# Use the exact legacy image from the original installation. The monorepo build
+# context is unavailable here. Keep these volumes separate from Oathweave.
 # Secrets come only from the environment or the .env file next to this file;
 # Compose refuses to start while a required one is missing. Ports are published
 # on loopback only: put a TLS reverse proxy in front for remote access, or set
@@ -28,15 +24,7 @@ services:
     restart: unless-stopped
 
   iam:
-    build:
-      context: ../../../../../docker
-      dockerfile: server.Dockerfile
-      args:
-        HIVE_PACKAGE: "@hivemagnus/hive-iam-server"
-        HIVE_VERSION: "1.2.0"
-    # Set IAM_IMAGE (for example ghcr.io/cheftaco/hive-iam-server:1) and run
-    # `docker compose up -d --no-build` to use the published image instead.
-    image: ${IAM_IMAGE:-ghcr.io/cheftaco/hive-iam-server:1.2.0}
+    image: ${IAM_IMAGE:?set the original Hive IAM 1.x image for legacy recovery only}
     depends_on:
       redis:
         condition: service_healthy
