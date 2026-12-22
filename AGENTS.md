@@ -15,7 +15,7 @@ Read AGENTS.local.md when present; never copy it into tracked content.
   `src/cli.ts` and `src/cli/`, migrations in `prisma/migrations`.
 - `packages/iam-sdk`: `@hivemagnus/oathweave-sdk`, a workspace package that is not published. The
   old npm package `@hivemagnus/hive-iam-sdk` is retired in favour of `@hivemagnus/hive-common`.
-- `tooling/release`: vendored release and recovery engine. It is build tooling, not an
+- `tooling/release`: product migration and recovery helpers. It is build tooling, not an
   import from a sibling repository. Keep existing compatibility paths until replacement
   workflow and recovery acceptance passes.
 - `scripts`: deploy, key generation, smoke tests, privacy and secret scans.
