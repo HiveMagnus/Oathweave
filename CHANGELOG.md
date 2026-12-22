@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.15.0] - 2026-12-22
+
 ### Added
 
 - Linked HiveMem browser tokens now pass through specifically assigned review,
@@ -18,6 +20,8 @@
 
 - Health now reports the installed Oathweave release. The migration history belongs to
   this product and preserves the released migration IDs, order and checksums.
+- Update the Prisma MySQL driver and the audit queue dependencies while
+  preserving queued jobs and the existing SQLite migration history.
 
 ## [2.14.0] - 2026-12-17
 
