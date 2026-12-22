@@ -75,7 +75,7 @@
     "@prisma/client": "^7.0.0",
     "@simplewebauthn/server": "^14.0.3",
     "argon2": "^0.43.0",
-    "bullmq": "^5.30.0",
+    "bullmq": "^6.9.0",
     "dotenv": "^17.3.1",
     "hono": "4.13.18",
     "ioredis": "^5.4.0",
@@ -98,9 +98,6 @@
     "vitest": "^5.0.5"
   },
   "overrides": {
-    "bullmq": {
-      "semver": "7.8.6"
-    },
     "@hono/node-server": "2.1.13",
     "fast-uri": "3.1.9",
     "hono": "4.13.18",
