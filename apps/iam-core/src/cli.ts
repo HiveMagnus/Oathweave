@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { validateEnv } from './config/env-schema.js'
+import { iamRelease } from './storage-release.js'
 import { IAM_VERSION } from './config/version.js'
 import { parseArgs, USAGE, UsageError, type CliOptions } from './cli/args.js'
 import { bootstrapDatabase } from './cli/bootstrap.js'
@@ -48,7 +49,6 @@ import {
   home,
   migrationFlags,
   migrationReview,
-  ownRelease,
   storeSpec,
 } from './release/runtime.js'
 import { dirname, join } from 'node:path'
@@ -164,7 +164,7 @@ async function prepareData(
       lock: `${dbPath}.migration.lock`,
       pending: () => planMigrations(dbPath, MIGRATIONS_DIR).pending.length > 0,
       automatic: true,
-      release: ownRelease(PACKAGE_ROOT),
+      release: iamRelease(),
       apply: () => applyMigrations(dbPath, MIGRATIONS_DIR),
     }).catch((error: unknown) =>
       fatal(
@@ -375,7 +375,7 @@ async function run(argv: readonly string[]): Promise<number> {
       console.log(
         JSON.stringify({
           ...planMigrations(databasePath(), MIGRATIONS_DIR),
-          ...migrationReview(ownRelease(PACKAGE_ROOT), 'iam'),
+          ...migrationReview(iamRelease(), 'iam'),
         }),
       )
       return 0
@@ -387,7 +387,7 @@ async function run(argv: readonly string[]): Promise<number> {
       spec: storeSpec('iam', process.env, home()),
       lock: `${dbPath}.migration.lock`,
       pending: () => planMigrations(dbPath, MIGRATIONS_DIR).pending.length > 0,
-      release: ownRelease(PACKAGE_ROOT),
+      release: iamRelease(),
       ...(flags.backupDir ? { backupDir: flags.backupDir } : {}),
       ...(flags.confirmPlan ? { confirmPlan: flags.confirmPlan } : {}),
       apply: () => applyMigrations(dbPath, MIGRATIONS_DIR),

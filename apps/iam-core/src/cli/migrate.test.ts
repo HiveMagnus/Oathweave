@@ -5,8 +5,10 @@ import { join } from 'node:path'
 import Database from '../db/sqlite.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { applyMigrations, needsBootstrap, planMigrations, readLocalMigrations } from './migrate.js'
-import { MIGRATIONS_DIR, PACKAGE_ROOT } from './paths.js'
-import { migrationReview, ownRelease } from '../release/runtime.js'
+import { iamRelease } from '../storage-release.js'
+import { IAM_VERSION } from '../config/version.js'
+import { MIGRATIONS_DIR } from './paths.js'
+import { migrationReview, releaseSchema, satisfies } from '../release/runtime.js'
 
 const temps: string[] = []
 function temp(): string {
@@ -40,7 +42,12 @@ describe('bundled migrator', () => {
   const local = readLocalMigrations(MIGRATIONS_DIR)
 
   it('keeps the released IAM history in order and excludes other products from review', async () => {
-    const release = ownRelease(PACKAGE_ROOT)
+    const release = releaseSchema.parse(iamRelease())
+    expect(release.components).toEqual({ '@hivemagnus/oathweave': IAM_VERSION })
+    expect(release.version).toBe(IAM_VERSION)
+    expect(release.migrations.every(m => m.component === 'iam')).toBe(true)
+    expect(satisfies('2.12.0', release.dataCompatibility.iam!)).toBe(false)
+    expect(satisfies(IAM_VERSION, release.dataCompatibility.iam!)).toBe(true)
     const iam = release.migrations.filter(m => m.component === 'iam')
     const history = iam.map(m => [m.id, m.checksum])
     expect(history).toEqual(local.map(m => [m.name, m.checksum]))

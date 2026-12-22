@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The server bundles only product migration helpers and the legacy upgrade client. Existing
+  managed installations still delegate upgrade and rollback to their pinned launcher. The local
+  helpers share HiveCommon's lock, backup gate and storage marker behavior.
+
+### Fixed
+
+- Health now reports the installed Oathweave release. The migration history belongs to
+  this product and preserves the released migration IDs, order and checksums.
+
 ## [2.14.0] - 2026-12-17
 
 ### Changed
