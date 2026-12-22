@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Health now reports the installed Oathweave release. The migration history belongs to
+  this product and preserves the released migration IDs, order and checksums.
+
 ## [2.14.0] - 2026-12-17
 
 ### Changed

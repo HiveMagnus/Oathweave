@@ -1,8 +1,9 @@
+import { iamRelease } from './storage-release.js';
 import { env } from './config/env.js';
 import { existsSync } from 'node:fs';
 import { applyMigrations, planMigrations } from './cli/migrate.js';
-import { MIGRATIONS_DIR, PACKAGE_ROOT, sqlitePathFromUrl } from './cli/paths.js';
-import { guardedMigration, home, ownRelease, storeSpec } from './release/runtime.js';
+import { MIGRATIONS_DIR, sqlitePathFromUrl } from './cli/paths.js';
+import { guardedMigration, home, storeSpec } from './release/runtime.js';
 
 /** Production entrypoint uses the existing effective configuration; it never provisions keys/users. */
 export async function productionMigrations(): Promise<void> {
@@ -21,7 +22,7 @@ export async function productionMigrations(): Promise<void> {
     lock: `${database}.migration.lock`,
     pending: () => planMigrations(database, MIGRATIONS_DIR).pending.length > 0,
     automatic: true,
-    release: ownRelease(PACKAGE_ROOT),
+    release: iamRelease(),
     apply: () => applyMigrations(database, MIGRATIONS_DIR),
   });
 }
