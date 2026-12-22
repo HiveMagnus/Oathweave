@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- Linked HiveMem browser tokens now pass through specifically assigned review,
+  inference and engineering permissions. Wildcard roles retain their previous
+  linked ceiling and grant none of these explicit scopes.
+
 ### Changed
 
 - The server bundles only product migration helpers and the legacy upgrade client. Existing

@@ -1,3 +1,4 @@
+import { browserPermissionIntersection } from './browser-permission-ceiling.js'
 import { z } from 'zod'
 import { machineClientPolicies } from './client-policies.js'
 import { storedPolicies } from './stored-policies.js'
@@ -37,9 +38,7 @@ export function browserPermissions(
 ): string[] {
   const policy = browserPolicyOf(clientId)
   if (!policy) return [...granted]
-  return policy.permissions.filter(
-    (permission) => granted.includes(permission) || granted.includes('*'),
-  )
+  return browserPermissionIntersection(policy.permissions, granted)
 }
 
 export function validateBrowserAuthorization(

@@ -141,3 +141,21 @@ Authorization Code with S256 PKCE. It does not create clients, sessions, account
 or keys. Registration, redirect URI checks, consent and resource authorization
 remain enforced separately during authorization and token exchange. No unselected
 client or issuer is inferred from a request's origin.
+
+## HiveMem permissions on linked servers
+
+A person's role assignment on the selected Agent server controls what its HiveMem
+browser token can carry. Assign only the needed permissions. The existing
+`hivemem:admin:all` permission remains available. A wildcard cannot grant the
+following permissions, even when the browser policy lists them.
+
+- Memory review uses `hivemem:memories:read`, `hivemem:memories:write` and,
+  for a decision, `hivemem:memories:review`.
+- Provider comparison and media inference have separate grants,
+  `hivemem:inference:compare` and `hivemem:inference:media`.
+- Engineering uses `hivemem:engineering:read` with individual `write`, `review`,
+  `admin` and `private` permissions under the same prefix. HiveMem also checks
+  its own project grant, ownership and destination.
+
+These grants apply only to the selected product audience. Adding an OAuth scope
+to an authorization request cannot opt a user in.
