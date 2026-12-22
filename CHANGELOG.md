@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Linked HiveMem browser tokens now pass through specifically assigned review,
+  inference and engineering permissions. Wildcard roles retain their previous
+  linked ceiling and grant none of these explicit scopes.
+
 ## [2.14.0] - 2026-12-17
 
 ### Changed

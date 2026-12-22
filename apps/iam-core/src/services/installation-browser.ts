@@ -9,6 +9,7 @@ import { resolveInstallationAccess } from './installation-access.js'
 import { findInstallation } from './installation-links.js'
 import { INSTALLATION_BROWSER_CLIENT_PREFIX, installationBrowserClientId, policyRegistry } from './policy-registry.js'
 import { browserIssuer } from './browser-policies.js'
+import { browserPermissionIntersection, explicitMemoryPermissions } from './browser-permission-ceiling.js'
 
 // These are the resource permissions the Hive console already requests from each product.
 // Keep this ceiling explicit, especially when a tenant-wide role contains a wildcard.
@@ -18,7 +19,7 @@ const PRODUCT_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
     'router:testing:read', 'router:testing:write', 'router:keys:read', 'router:keys:write',
     'router:settings:read', 'router:settings:write', 'router:admin:read', 'router:admin:write',
   ],
-  hivemem: ['hivemem:admin:all'],
+  hivemem: ['hivemem:admin:all', ...explicitMemoryPermissions],
   hiveskills: ['hiveskills:admin'],
   chattermost: ['chattermost:session'],
   emberfold: [],
@@ -148,6 +149,5 @@ export async function installationBrowserAccess(
     ceiling = PRODUCT_PERMISSIONS[product]!
   }
 
-  const wildcard = grants.permissions.includes('*')
-  return { installationId, audience, permissions: ceiling.filter(permission => wildcard || grants.permissions.includes(permission)) }
+  return { installationId, audience, permissions: browserPermissionIntersection(ceiling, grants.permissions) }
 }
