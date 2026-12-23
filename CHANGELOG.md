@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Security
+
+- Update Hono to 4.13.28 so HEAD requests to the audit stream release the heartbeat
+  and stop database polling (GHSA-mw99-gmf7-9h45).
+
 ## [2.15.0] - 2026-12-22
 
 ### Added
