@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.15.1] - 2026-12-23
+
 ### Security
 
 - Update Hono to 4.13.28 so HEAD requests to the audit stream release the heartbeat
