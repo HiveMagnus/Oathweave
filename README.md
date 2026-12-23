@@ -8,7 +8,7 @@ Oathweave lets administrators manage sign-in, roles and service access for self-
 
 ```sh
 docker run -d --name oathweave --network oathweave -p 127.0.0.1:4200:4200 \
-  -v oathweave-data:/data --env-file iam.env ghcr.io/hivemagnus/oathweave:2.15.0
+  -v oathweave-data:/data --env-file iam.env ghcr.io/hivemagnus/oathweave:2.15.1
 ```
 
 **In Hive 4.** Oathweave runs on Ops. Linked Agent servers use it for sign-in and role assignments.
@@ -47,7 +47,7 @@ operational scripts used to deploy and maintain them.
 
 Oathweave 2.x ships only as a container image, `ghcr.io/hivemagnus/oathweave`, for
 `linux/amd64` and `linux/arm64`. Each release is tagged with its exact version (for
-example `2.15.0`; there is no `latest` tag), and its
+example `2.15.1`; there is no `latest` tag), and its
 [GitHub release](https://github.com/HiveMagnus/Oathweave/releases) records the image digest.
 
 **With the Hive suite.** Oathweave is normally installed by `hive.sh`, the

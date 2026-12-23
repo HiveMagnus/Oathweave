@@ -1,6 +1,6 @@
 {
   "name": "oathweave-workspace",
-  "version": "2.15.0",
+  "version": "2.15.1",
   "private": true,
   "description": "Oathweave identity API and middleware SDK",
   "type": "module",
