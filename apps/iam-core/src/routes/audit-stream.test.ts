@@ -70,6 +70,28 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe('HEAD /audit/stream', () => {
+  it('clears the heartbeat without starting the polling loop', async () => {
+    const intervals = vi.spyOn(globalThis, 'setInterval')
+    const clear = vi.spyOn(globalThis, 'clearInterval')
+    const poll = vi.spyOn(harness.prisma.auditEvent, 'findMany')
+    const response = await harness.request('/api/v1/audit/stream', {
+      method: 'HEAD', headers: { authorization: `Bearer ${token}` },
+    })
+    expect(response.status).toBe(200)
+    expect(response.body).toBeNull()
+    const heartbeat = intervals.mock.calls.findIndex(([, ms]) => ms === 30_000)
+    expect(heartbeat).toBeGreaterThanOrEqual(0)
+    // Cleanup runs after the initial cursor lookup settles.
+    await vi.waitFor(() => expect(clear).toHaveBeenCalledWith(intervals.mock.results[heartbeat]!.value))
+    expect(poll).not.toHaveBeenCalled()
+  })
+
+  it('requires authentication', async () => {
+    expect((await harness.request('/api/v1/audit/stream', { method: 'HEAD' })).status).toBe(401)
+  })
+})
+
 describe('GET /audit/stream', () => {
   it('starts at the current end of the log instead of replaying old rows', async () => {
     for (let index = 0; index < 3; index++) await row('fixture.old', new Date(Date.now() - 60_000 + index))
